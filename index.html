@@ -1,0 +1,4035 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDF to Video Studio — Trình tạo Video HDSD Tự động từ PDF (Việt / Anh)</title>
+  <meta name="description" content="Chuyển đổi file PDF bất kỳ thành video MP4 hướng dẫn thuyết minh tự động song ngữ Việt - Anh ngay trên trình duyệt. Không giới hạn số trang, hỗ trợ giọng trình duyệt và Gemini 3.8 TTS.">
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- PDF.js 3.11.174 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    // Cấu hình PDF.js Worker an toàn cho cả GitHub Pages (HTTPS) lẫn chạy local
+    (function configurePdfJsWorker() {
+      if (!window.pdfjsLib) return;
+      const workerCdn = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      try {
+        const blob = new Blob([`importScripts('${workerCdn}');`], { type: 'application/javascript' });
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
+      } catch (e) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = workerCdn;
+      }
+    })();
+  </script>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    /* Khung hình Video 16:9 chuẩn, chống tràn chữ tuyệt đối */
+    .video-stage {
+      aspect-ratio: 16 / 9;
+      position: relative;
+      overflow: hidden;
+      background: #0f172a;
+      width: 100%;
+    }
+
+    /* Lớp ảnh PDF gốc giữ nguyên 100% tỷ lệ, không cắt xén */
+    .pdf-slide-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background-color: #ffffff;
+      transition: opacity 0.35s ease-in-out;
+    }
+
+    /* Hiệu ứng kéo thả PDF */
+    .drag-overlay {
+      border: 3px dashed #0284c7;
+      background: rgba(240, 249, 255, 0.94);
+    }
+
+    /* Thanh trượt tùy chỉnh */
+    input[type="range"] {
+      accent-color: #0284c7;
+    }
+
+    /* Thanh cuộn tinh gọn */
+    .custom-scroll::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #e2e8f0;
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #94a3b8;
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-2 sm:p-4 md:p-6">
+
+  <!-- Thông báo Toast (không dùng alert) -->
+  <div id="toastBox" class="fixed top-4 right-4 z-50 hidden max-w-sm bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl text-xs sm:text-sm flex items-center gap-2.5 border border-slate-700">
+    <i id="toastIcon" data-lucide="info" class="w-4 h-4 text-sky-400 shrink-0"></i>
+    <span id="toastMsg">Thông báo</span>
+  </div>
+
+  <!-- Hộp thoại Xuất & Tải Video (.mp4 / .webm) -->
+  <div id="exportModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <i data-lucide="clapperboard" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">Tự động đọc &amp; Tải Video về máy</h2>
+            <p id="exportRangeSummary" class="text-xs text-slate-500">Hệ thống sẽ tự phát toàn bộ phạm vi trang đã chọn rồi tải video về máy</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeExportModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Chọn định dạng xuất (Ưu tiên MP4 H.264 mở được trên mọi máy) -->
+      <div class="p-3 rounded-xl bg-sky-50/80 border border-sky-200 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label for="exportFormatSelect" class="text-xs font-bold text-sky-950">Định dạng file video tải về:</label>
+          <span id="mp4SupportBadge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+            Đang kiểm tra MP4...
+          </span>
+        </div>
+        <select id="exportFormatSelect" class="w-full bg-white border border-sky-200 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer">
+          <option value="mp4" selected>MP4 (.mp4 — Chuẩn H.264, mở được trên Windows, Mac, iPhone, Zalo)</option>
+          <option value="webm">WebM (.webm — Dự phòng cho Chrome/Edge/VLC)</option>
+        </select>
+      </div>
+
+      <!-- Chế độ 1: Quay trực tiếp khung Slide -->
+      <div class="p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-200 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-emerald-900">Cách 1: Xuất Video trực tiếp (Nhanh &amp; Ổn định)</span>
+          <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-600 text-white">Khuyên dùng</span>
+        </div>
+        <p class="text-xs text-emerald-800 leading-relaxed">
+          Tự động dựng video HD 720p từ slide PDF + phụ đề theo đúng nhịp giọng đọc và tải về máy ngay lập tức. Nếu đang bật <strong>Gemini 3.8 TTS</strong>, giọng đọc sẽ được gộp thẳng vào file video!
+        </p>
+        <button type="button" onclick="startCanvasRecordingAndExport()" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm cursor-pointer">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span>Bắt đầu xuất &amp; Tải Video MP4 về máy</span>
+        </button>
+      </div>
+
+      <!-- Chế độ 2: Ghi hình Tab kèm Giọng trình duyệt -->
+      <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-slate-800">Cách 2: Ghi hình Tab kèm Giọng Trình Duyệt (Hoài My / Nam Minh)</span>
+          <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-sky-100 text-sky-700">Có tiếng miễn phí</span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Khi trình duyệt hỏi quyền (Chrome / Microsoft Edge trên máy tính), chọn <strong>Tab hiện tại</strong> và bật công tắc <strong>"Chia sẻ âm thanh tab"</strong> để ghi lại cả hình lẫn giọng đọc trình duyệt.
+        </p>
+        <button type="button" onclick="startTabRecordingAndExport()" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition cursor-pointer">
+          <i data-lucide="video" class="w-4 h-4"></i>
+          <span>Ghi hình Tab &amp; Tải Video</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hộp thoại Hoàn tất xuất video (Xem trước & Nút tải trực tiếp chống chặn download) -->
+  <div id="exportDoneModal" class="fixed inset-0 z-50 hidden bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl max-w-xl w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900">Video đã sẵn sàng tải về máy!</h2>
+            <p id="exportedFileMeta" class="text-xs text-slate-500">Định dạng video • Sẵn sàng lưu</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeExportDoneModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="rounded-xl overflow-hidden bg-slate-950 border border-slate-200 aspect-video">
+        <video id="exportedVideoPreview" controls playsinline class="w-full h-full object-contain"></video>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-end gap-2.5">
+        <button type="button" onclick="closeExportDoneModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer">
+          Đóng
+        </button>
+        <a id="directDownloadLink" href="#" download="Video_Huong_Dan.mp4" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm cursor-pointer">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span>Tải Video Về Máy Ngay</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Input ẩn chọn file PDF -->
+  <input id="pdfFileInput" type="file" accept=".pdf,application/pdf" class="fixed -left-[9999px] opacity-0 pointer-events-none" />
+
+  <!-- ======================================================================= -->
+  <!-- THANH TIÊU ĐỀ TRÊN CÙNG (TOP BAR)                                       -->
+  <!-- ======================================================================= -->
+  <header class="w-full max-w-5xl bg-white border border-slate-200/90 rounded-2xl px-4 py-3 mb-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-sky-500 flex items-center justify-center font-extrabold text-white text-xs shadow-sm shrink-0">
+        PDF
+      </div>
+      <div class="min-w-0">
+        <h1 id="appTitle" class="text-sm sm:text-base font-bold text-slate-900 truncate">
+          Trình Tạo Video Hướng Dẫn Tự Động Từ PDF
+        </h1>
+        <p id="appSubtitle" class="text-xs text-slate-500 truncate">
+          Tải lên file PDF bất kỳ • Không giới hạn số trang • Tự động soạn kịch bản &amp; xuất MP4
+        </p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <!-- Badge trạng thái nguồn Slide -->
+      <span id="modeBadge" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+        <span id="modeDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+        <span id="modeText">Chưa tải file PDF</span>
+      </span>
+
+      <!-- Nút tải file PDF gốc -->
+      <button type="button" onclick="triggerPdfUpload()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition shadow-sm cursor-pointer">
+        <i data-lucide="file-up" class="w-3.5 h-3.5"></i>
+        <span id="uploadPdfBtnLabel">Tải file PDF</span>
+      </button>
+
+      <!-- Nút Xuất & Tải Video -->
+      <button id="exportVideoBtn" type="button" onclick="openExportModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm cursor-pointer opacity-50">
+        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+        <span>Xuất Video MP4</span>
+      </button>
+
+      <!-- Trạng thái & Nút Dừng & Lưu (chỉ hiện khi đang ghi hình) -->
+      <div id="recordingControlsWrap" class="hidden inline-flex items-center gap-2">
+        <span id="recordingLiveStats" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-mono font-bold">
+          <span class="w-2 h-2 rounded-full bg-rose-600 animate-ping"></span>
+          <span id="recordingStatsText">00:00 • 0.0 MB</span>
+        </span>
+        <button id="stopRecordBtn" type="button" onclick="stopExportRecording()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-sm cursor-pointer">
+          <i data-lucide="square" class="w-3.5 h-3.5 fill-white"></i>
+          <span>Dừng &amp; Lưu Video</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================================================================= -->
+  <!-- KHU VỰC CHÍNH: KHUNG VIDEO 16:9 + PHỤ ĐỀ TÁCH RỜI + ĐIỀU KHIỂN         -->
+  <!-- ======================================================================= -->
+  <main class="w-full max-w-5xl space-y-4">
+
+    <section id="playerCard" class="bg-white border border-slate-200/90 rounded-2xl p-3 sm:p-4 shadow-sm space-y-3">
+
+      <!-- 1. KHUNG VIDEO 16:9 (Hỗ trợ kéo thả PDF trực tiếp) -->
+      <div id="stageWrapper" class="video-stage rounded-xl border border-slate-200 shadow-inner select-none">
+
+        <!-- Trạng thái trống khi chưa tải file PDF -->
+        <div id="emptyStageLayer" onclick="triggerPdfUpload()" class="absolute inset-0 z-10 bg-gradient-to-br from-slate-900 via-slate-800 to-sky-950 text-white flex flex-col items-center justify-center p-6 text-center cursor-pointer group">
+          <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300 mb-3 group-hover:scale-105 group-hover:bg-sky-500/25 transition">
+            <i data-lucide="file-up" class="w-7 h-7 sm:w-8 sm:h-8"></i>
+          </div>
+          <h2 class="text-base sm:text-xl font-extrabold tracking-tight text-white">
+            Chưa có file PDF nào được tải lên
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-300 mt-1.5 max-w-lg leading-relaxed">
+            Kéo thả file PDF của bạn vào khung này hoặc nhấn để chọn file. Hệ thống sẽ tự động đếm tổng số trang, phân tích nội dung và soạn kịch bản hướng dẫn cho từng trang.
+          </p>
+          <span class="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold shadow-lg transition">
+            <i data-lucide="folder-open" class="w-4 h-4"></i>
+            <span>Chọn file PDF để bắt đầu phân tích</span>
+          </span>
+        </div>
+
+        <!-- Lớp hiển thị Ảnh PDF gốc (object-fit: contain, độ phân giải cao) -->
+        <img id="pdfImgLayer" class="pdf-slide-img hidden opacity-0" alt="Slide PDF gốc" />
+
+        <!-- Lớp phủ khi đang tải / trích xuất PDF -->
+        <div id="pdfLoadingOverlay" class="hidden absolute inset-0 z-30 bg-white/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
+          <div class="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-center text-sky-600 mb-3">
+            <i data-lucide="loader-2" class="w-6 h-6 animate-spin"></i>
+          </div>
+          <p id="pdfLoadingText" class="text-sm font-bold text-slate-800 mb-2">Đang trích xuất Slide gốc từ PDF...</p>
+          <div class="w-full max-w-xs h-2 bg-slate-200 rounded-full overflow-hidden">
+            <div id="pdfLoadingBar" class="h-full bg-sky-600 rounded-full transition-all duration-200" style="width: 0%"></div>
+          </div>
+          <span id="pdfLoadingPct" class="text-xs font-mono text-slate-500 mt-1.5">0%</span>
+        </div>
+
+        <!-- Lớp phủ khi kéo thả file PDF vào khung -->
+        <div id="dragDropOverlay" class="hidden absolute inset-0 z-30 drag-overlay flex flex-col items-center justify-center p-6 text-center rounded-xl">
+          <i data-lucide="upload-cloud" class="w-10 h-10 text-sky-600 mb-2"></i>
+          <p class="text-sm sm:text-base font-bold text-sky-900">Thả file PDF bất kỳ vào đây để tự động tạo video</p>
+          <p class="text-xs text-sky-700 mt-1">Không giới hạn số trang • Tự động đếm trang &amp; soạn kịch bản hướng dẫn cho từng trang</p>
+        </div>
+
+        <!-- Nút Play nổi ở giữa khi đang tạm dừng (ẩn khi chưa tải file) -->
+        <button id="centerPlayBtn" type="button" onclick="togglePlay()" class="hidden absolute inset-0 z-20 m-auto w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-slate-900/65 hover:bg-sky-600/90 text-white backdrop-blur-sm flex items-center justify-center shadow-xl border border-white/25 transition-all cursor-pointer" title="Nhấn để phát video (Space)">
+          <i data-lucide="play" class="w-6 h-6 sm:w-7 sm:h-7 ml-0.5 fill-white"></i>
+        </button>
+      </div>
+
+      <!-- 2. THANH PHỤ ĐỀ TÁCH BIỆT BÊN DƯỚI KHUNG SLIDE (KHÔNG BAO GIỜ CHE CHỮ) -->
+      <div id="subtitleBarWrapper" class="bg-slate-900 text-slate-50 rounded-xl px-4 py-3 border border-slate-800 shadow-sm">
+        <div class="flex items-start gap-2.5">
+          <span class="shrink-0 mt-0.5 inline-flex items-center px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30 text-[10px] font-bold uppercase tracking-wider">
+            Phụ đề
+          </span>
+          <p id="subtitleDisplay" class="text-xs sm:text-sm font-medium leading-relaxed text-slate-300">
+            Chưa có file PDF. Hãy tải lên tài liệu để hệ thống tự động đọc số trang và soạn kịch bản hướng dẫn cho từng trang.
+          </p>
+        </div>
+      </div>
+
+      <!-- THANH TIẾN TRÌNH & PHẠM VI TRANG (HỖ TRỢ KHÔNG GIỚI HẠN SỐ TRANG) -->
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2">
+            <span id="pageCounterBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold">
+              Trang 00 / 00
+            </span>
+            <span id="scriptSourceBadge" class="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-medium text-[11px]">
+              Chờ tải file PDF
+            </span>
+          </div>
+
+          <!-- Bộ chọn phạm vi đọc & xuất (tự động mở rộng theo tổng số trang PDF) -->
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+            <span>Phạm vi đọc/xuất:</span>
+            <input id="rangeStartInput" type="number" min="1" max="1" value="" placeholder="-" disabled onchange="onRangeInputChange()" class="w-14 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-center font-mono text-slate-800 focus:outline-none focus:border-sky-500 disabled:opacity-50" title="Trang bắt đầu" />
+            <span>đến</span>
+            <input id="rangeEndInput" type="number" min="1" max="1" value="" placeholder="-" disabled onchange="onRangeInputChange()" class="w-14 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-center font-mono text-slate-800 focus:outline-none focus:border-sky-500 disabled:opacity-50" title="Trang kết thúc" />
+            <button type="button" onclick="resetPageRange()" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" title="Chọn toàn bộ trang">
+              Tất cả
+            </button>
+          </div>
+        </div>
+
+        <!-- Thanh tiến trình mượt cho mọi số lượng trang -->
+        <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+          <div id="linearProgressFill" class="h-full bg-sky-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+
+        <!-- Dải nút chọn nhanh trang (cuộn ngang gọn gàng kể cả 100+ trang) -->
+        <div id="slideProgressBar" class="flex items-center gap-1 overflow-x-auto custom-scroll pb-1">
+          <!-- Render danh sách nút trang bằng JS -->
+        </div>
+      </div>
+
+      <!-- 3. THANH ĐIỀU KHIỂN PHÁT VIDEO (PLAYBACK CONTROLS) -->
+      <div class="pt-1 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+
+        <!-- Nhóm điều khiển chính -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="prevSlide()" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" title="Slide trước (Phím mũi tên trái)">
+            <i data-lucide="skip-back" class="w-4 h-4"></i>
+          </button>
+
+          <button type="button" onclick="togglePlay()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition shadow-sm cursor-pointer" title="Phát / Tạm dừng (Phím Space)">
+            <i id="playPauseIcon" data-lucide="play" class="w-4 h-4"></i>
+            <span id="playPauseLabel">Phát</span>
+          </button>
+
+          <button type="button" onclick="nextSlide()" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" title="Slide tiếp theo (Phím mũi tên phải)">
+            <i data-lucide="skip-forward" class="w-4 h-4"></i>
+          </button>
+
+          <select id="slideSelector" onchange="onSlideSelectChange()" class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 focus:outline-none focus:border-sky-500 cursor-pointer max-w-[180px] sm:max-w-[260px]">
+            <option value="">Chưa có file PDF</option>
+          </select>
+        </div>
+
+        <!-- Nhóm trạng thái, Bật/tắt phụ đề & Tự động chuyển slide -->
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <span id="playbackStatus" class="text-xs font-medium text-slate-500">Chờ tải file PDF</span>
+
+          <button id="toggleSubtitleBtn" type="button" onclick="toggleSubtitleBar()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold transition cursor-pointer" title="Bật / Tắt thanh phụ đề">
+            <i data-lucide="subtitles" class="w-3.5 h-3.5"></i>
+            <span id="toggleSubtitleLabel">Phụ đề: Bật</span>
+          </button>
+
+          <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none">
+            <input id="autoAdvanceToggle" type="checkbox" checked class="w-3.5 h-3.5 rounded accent-sky-600 cursor-pointer" />
+            <span>Tự chuyển slide</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 4. THANH TINH CHỈNH GIỌNG ĐỌC SONG NGỮ VIỆT / ANH (VOICE TUNING BAR) -->
+      <div class="bg-slate-50/90 border border-slate-200/90 rounded-xl p-3 space-y-2.5">
+
+        <!-- Bộ chuyển nguồn giọng & Chế độ ngôn ngữ (Tự động Việt/Anh | Việt | English) -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
+          <div class="inline-flex rounded-xl bg-slate-200/80 p-1">
+            <button id="engineBrowserBtn" type="button" onclick="setVoiceEngine('browser')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer bg-white text-sky-700 shadow-sm">
+              <i data-lucide="globe" class="w-3.5 h-3.5"></i>
+              <span>Giọng Trình Duyệt (Miễn phí)</span>
+            </button>
+            <button id="engineGeminiBtn" type="button" onclick="setVoiceEngine('gemini38')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer text-slate-600 hover:text-slate-900">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+              <span>Gemini 3.8 TTS (Studio &amp; Nhân bản)</span>
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Bộ chọn ngôn ngữ đọc -->
+            <div class="inline-flex items-center rounded-xl bg-slate-200/80 p-0.5 text-[11px] font-bold" title="Chọn ngôn ngữ soạn kịch bản và đọc thuyết minh">
+              <button id="langAutoBtn" type="button" onclick="setScriptLangMode('auto')" class="px-2.5 py-1 rounded-lg transition cursor-pointer bg-white text-sky-700 shadow-sm">
+                Tự động Việt/Anh
+              </button>
+              <button id="langViBtn" type="button" onclick="setScriptLangMode('vi')" class="px-2.5 py-1 rounded-lg transition cursor-pointer text-slate-600 hover:text-slate-900">
+                Tiếng Việt
+              </button>
+              <button id="langEnBtn" type="button" onclick="setScriptLangMode('en')" class="px-2.5 py-1 rounded-lg transition cursor-pointer text-slate-600 hover:text-slate-900">
+                English
+              </button>
+            </div>
+            <span id="engineStatusPill" class="hidden sm:inline text-[11px] font-semibold text-slate-500">
+              Đang dùng Web Speech API
+            </span>
+          </div>
+        </div>
+
+        <!-- A. Bảng điều khiển Giọng Trình Duyệt (Web Speech API - Hỗ trợ cả Việt & Anh) -->
+        <div id="browserVoiceControls" class="space-y-2.5">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+
+            <!-- Chọn Giọng Nữ / Nam + Danh sách giọng Tiếng Việt + Nút Nghe thử -->
+            <div class="lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center gap-2">
+              <div class="inline-flex rounded-lg bg-slate-200/80 p-0.5 shrink-0">
+                <button id="genderFemaleBtn" type="button" onclick="setVoiceGenderMode('female')" class="px-2.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer bg-white text-pink-700 shadow-sm">
+                  Nữ
+                </button>
+                <button id="genderMaleBtn" type="button" onclick="setVoiceGenderMode('male')" class="px-2.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer text-slate-600 hover:text-slate-900">
+                  Nam
+                </button>
+              </div>
+
+              <span class="shrink-0 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-extrabold">VI</span>
+
+              <select id="voiceSelect" onchange="onVoiceSettingsChange()" class="flex-1 min-w-[140px] bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none focus:border-sky-500 cursor-pointer">
+                <option value="">Đang tải danh sách giọng...</option>
+              </select>
+
+              <button type="button" onclick="testFemaleVoiceSample()" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-pink-50 hover:bg-pink-100 text-pink-700 border border-pink-200 text-xs font-bold transition cursor-pointer">
+                <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+                <span id="testBrowserVoiceLabel">Nghe thử VI</span>
+              </button>
+            </div>
+
+            <!-- Thanh trượt Tốc độ & Cao độ -->
+            <div class="lg:col-span-5 grid grid-cols-2 gap-3 items-center">
+              <div class="space-y-0.5">
+                <div class="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                  <span>Tốc độ</span>
+                  <span id="speedValue" class="font-mono text-sky-700">0.90x</span>
+                </div>
+                <input id="speedSlider" type="range" min="0.70" max="1.20" step="0.02" value="0.90" oninput="onSpeedSliderInput()" class="w-full h-1.5 cursor-pointer" />
+              </div>
+
+              <div class="space-y-0.5">
+                <div class="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                  <span>Cao độ</span>
+                  <span id="pitchValue" class="font-mono text-sky-700">1.06</span>
+                </div>
+                <input id="pitchSlider" type="range" min="0.80" max="1.30" step="0.02" value="1.06" oninput="onPitchSliderInput()" class="w-full h-1.5 cursor-pointer" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Hàng chọn Giọng Tiếng Anh (tự động dùng cho các slide English) -->
+          <div id="englishVoiceRow" class="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-2 border-t border-slate-200/70">
+            <span class="shrink-0 px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-extrabold">EN</span>
+            <span class="text-xs font-semibold text-slate-600 shrink-0">Giọng Tiếng Anh:</span>
+            <select id="enVoiceSelect" onchange="onEnVoiceChange()" class="flex-1 min-w-[160px] bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none focus:border-indigo-500 cursor-pointer">
+              <option value="">Đang tải danh sách giọng tiếng Anh...</option>
+            </select>
+            <button type="button" onclick="testEnglishVoiceSample()" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition cursor-pointer">
+              <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+              <span>Nghe thử EN</span>
+            </button>
+          </div>
+
+          <!-- Dòng hiển thị giọng đang hoạt động + cảnh báo nếu dùng giọng hệ thống khô -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+              <span class="text-slate-500 shrink-0">Giọng Việt:</span>
+              <span id="activeVoiceName" class="font-semibold text-slate-800 truncate">Mặc định trình duyệt</span>
+              <span id="voiceGenderBadge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-pink-100 text-pink-700 border border-pink-200 shrink-0">[Giọng Nữ]</span>
+              <span class="text-slate-300 hidden sm:inline">|</span>
+              <span class="text-slate-500 shrink-0">Giọng Anh:</span>
+              <span id="activeEnVoiceName" class="font-semibold text-indigo-700 truncate">Mặc định (en-US)</span>
+            </div>
+          </div>
+
+          <div id="maleVoiceNotice" class="hidden bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-start gap-2 text-xs text-amber-900">
+            <i data-lucide="info" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+            <span id="maleVoiceNoticeText">
+              Máy bạn đang dùng giọng hệ thống, khuyên mở bằng <strong>Microsoft Edge</strong> để có giọng <strong>HoaiMy / NamMinh Online (Natural)</strong> tự nhiên nhất.
+            </span>
+          </div>
+        </div>
+
+        <!-- B. Bảng Giọng Studio & Nhân bản giọng nói Gemini 3.8 TTS -->
+        <div id="geminiVoicePanel" class="hidden space-y-3 pt-1">
+          <!-- Bộ chuyển chế độ con: Giọng Studio (Free Tier) vs Nhân bản giọng (Paid Tier 1+) -->
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-violet-50/70 border border-violet-200/80 rounded-xl p-2">
+            <div class="inline-flex flex-wrap rounded-lg bg-white/90 p-0.5 border border-violet-100">
+              <button id="geminiModeStudioBtn" type="button" onclick="setGeminiVoiceMode('studio')" class="px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer bg-violet-600 text-white shadow-sm">
+                Giọng Studio có sẵn (Dùng được Free Tier)
+              </button>
+              <button id="geminiModeCloneBtn" type="button" onclick="setGeminiVoiceMode('clone')" class="px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer text-slate-600 hover:text-violet-700">
+                Nhân bản giọng mẫu (Cần Paid Tier 1+)
+              </button>
+            </div>
+            <span class="text-[11px] font-medium text-violet-800 px-1">
+              Key chỉ lưu cục bộ trên trình duyệt của bạn
+            </span>
+          </div>
+
+          <!-- Hàng 1: API Key + Model + (Giọng Studio HOẶC Voice ID) -->
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+            <div class="md:col-span-5 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <label for="geminiApiKeyInput" class="block text-[11px] font-bold text-slate-700">
+                  Gemini API Key
+                </label>
+                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold text-violet-600 hover:text-violet-800 underline">
+                  Lấy Key miễn phí ↗
+                </a>
+              </div>
+              <input id="geminiApiKeyInput" type="password" onchange="saveGeminiConfig()" placeholder="Dán AIzaSy... từ Google AI Studio" class="w-full bg-white border border-slate-200 focus:border-violet-500 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none" />
+            </div>
+
+            <div class="md:col-span-3 space-y-1">
+              <label for="geminiModelSelect" class="block text-[11px] font-bold text-slate-700">
+                Mô hình Gemini TTS
+              </label>
+              <select id="geminiModelSelect" onchange="saveGeminiConfig()" class="w-full bg-white border border-slate-200 focus:border-violet-500 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer">
+                <option value="gemini-3.8-flash-lite-tts" selected>gemini-3.8-flash-lite-tts (Free ổn định)</option>
+                <option value="gemini-3.8-flash-tts">gemini-3.8-flash-tts (Studio cao cấp)</option>
+                <option value="gemini-2.5-flash-preview-tts">gemini-2.5-flash-preview-tts (Free dự phòng)</option>
+              </select>
+            </div>
+
+            <!-- Cột chọn Giọng Studio (Chế độ Free Tier) -->
+            <div id="geminiStudioVoiceBox" class="md:col-span-4 space-y-1">
+              <label for="geminiStudioVoiceSelect" class="block text-[11px] font-bold text-slate-700">
+                Chọn Giọng Studio (Miễn phí Free Tier)
+              </label>
+              <select id="geminiStudioVoiceSelect" onchange="saveGeminiConfig()" class="w-full bg-white border border-slate-200 focus:border-violet-500 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-violet-800 focus:outline-none cursor-pointer">
+                <optgroup label="Giọng Nữ dịu nhẹ, tự nhiên">
+                  <option value="Aoede">Aoede — Nữ nhẹ nhàng, truyền cảm</option>
+                  <option value="Leda">Leda — Nữ trẻ trung, trong trẻo</option>
+                  <option value="Vindemiatrix">Vindemiatrix — Nữ dịu dàng, chậm rãi</option>
+                  <option value="Sulafat">Sulafat — Nữ ấm áp, thân thiện</option>
+                  <option value="Kore">Kore — Nữ rõ ràng, chuyên nghiệp</option>
+                  <option value="Zephyr">Zephyr — Nữ tươi sáng, năng động</option>
+                  <option value="Callirrhoe">Callirrhoe — Nữ điềm đạm, dễ nghe</option>
+                </optgroup>
+                <optgroup label="Giọng Nam trầm ấm, tự nhiên">
+                  <option value="Charon">Charon — Nam trầm ấm, chững chạc</option>
+                  <option value="Enceladus">Enceladus — Nam nhẹ nhàng, êm ái</option>
+                  <option value="Achird">Achird — Nam thân thiện, gần gũi</option>
+                  <option value="Orus">Orus — Nam đĩnh đạc, rõ ràng</option>
+                  <option value="Puck">Puck — Nam trẻ trung, linh hoạt</option>
+                  <option value="Fenrir">Fenrir — Nam mạnh mẽ, dứt khoát</option>
+                </optgroup>
+              </select>
+            </div>
+
+            <!-- Cột nhập Voice ID (Chế độ Nhân bản Paid Tier 1+) -->
+            <div id="geminiCloneVoiceIdBox" class="hidden md:col-span-4 space-y-1">
+              <label for="geminiVoiceIdInput" class="block text-[11px] font-bold text-slate-700">
+                Voice ID đã nhân bản (voice_... hoặc voicekey_...)
+              </label>
+              <input id="geminiVoiceIdInput" type="text" onchange="saveGeminiConfig()" placeholder="Tự động điền sau khi nhân bản hoặc dán từ AI Studio" class="w-full bg-white border border-slate-200 focus:border-violet-500 rounded-lg px-2.5 py-1.5 text-xs font-mono text-violet-700 focus:outline-none" />
+            </div>
+          </div>
+
+          <!-- Cảnh báo khi API Key thuộc Free Tier nhưng bấm Nhân bản giọng -->
+          <div id="geminiTierBanner" class="hidden bg-amber-50 border border-amber-300 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex items-start gap-2 flex-1 min-w-[220px]">
+              <i data-lucide="shield-alert" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+              <div class="text-xs text-amber-900 leading-relaxed">
+                <strong>API Key của bạn đang ở Free Quota Tier:</strong> Google yêu cầu <strong>Paid Tier 1+</strong> (đã gắn thẻ thanh toán tại <a href="https://ai.dev/rate-limit" target="_blank" rel="noopener noreferrer" class="underline font-bold text-amber-800 hover:text-amber-950">ai.dev/rate-limit</a>) mới mở khóa tính năng <em>Nhân bản giọng mẫu</em>. Bạn có thể chuyển ngay sang <strong>Giọng Studio miễn phí</strong>!
+              </div>
+            </div>
+            <button type="button" onclick="setGeminiVoiceMode('studio')" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition cursor-pointer">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+              <span>Dùng Giọng Studio miễn phí ngay</span>
+            </button>
+          </div>
+
+          <!-- Cảnh báo riêng khi Giọng Studio Free Tier chạm giới hạn lượt gọi (429 RPM/RPD) -->
+          <div id="geminiQuotaBanner" class="hidden bg-sky-50 border border-sky-300 rounded-xl p-3 space-y-2.5">
+            <div class="flex items-start gap-2">
+              <i data-lucide="gauge" class="w-4 h-4 text-sky-600 shrink-0 mt-0.5"></i>
+              <div class="text-xs text-sky-950 leading-relaxed">
+                <strong>Giọng Studio miễn phí tạm chạm giới hạn lượt gọi của Google AI Studio:</strong>
+                <span id="geminiQuotaDetail" class="block text-sky-800 mt-0.5">
+                  Tài khoản Free Tier có giới hạn số câu đọc mỗi phút (RPM) hoặc mỗi ngày (RPD). Bạn có thể đợi vài giây, đổi sang mô hình dự phòng bên dưới (có hạn mức riêng) hoặc chuyển sang Giọng Trình Duyệt không giới hạn.
+                </span>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="switchGeminiModelAndRetry('gemini-3.8-flash-lite-tts')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold transition cursor-pointer">
+                <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                <span>Đổi sang 3.8 Flash-Lite</span>
+              </button>
+              <button type="button" onclick="switchGeminiModelAndRetry('gemini-2.5-flash-preview-tts')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition cursor-pointer">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span>Đổi sang 2.5 Flash TTS (Free dự phòng)</span>
+              </button>
+              <button type="button" onclick="setVoiceEngine('browser')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold transition cursor-pointer">
+                <i data-lucide="globe" class="w-3.5 h-3.5"></i>
+                <span>Dùng Giọng Trình Duyệt (Không giới hạn)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Hàng 2: 2 ô nạp Giọng mẫu (10-30s) & File xác nhận đồng ý (chỉ hiện ở chế độ Nhân bản) -->
+          <div id="geminiCloneUploadArea" class="hidden grid grid-cols-1 md:grid-cols-2 gap-3">
+            <!-- Ô 1: Giọng mẫu -->
+            <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-slate-800">1. Giọng mẫu (10–30 giây)</span>
+                <span id="sourceAudioBadge" class="text-[11px] font-semibold text-slate-400">Chưa có file</span>
+              </div>
+              <p class="text-[11px] text-slate-500 leading-relaxed">
+                Tải file âm thanh (.wav, .mp3, .m4a) hoặc bấm ghi âm giọng nói tự nhiên, ít tạp âm. Hệ thống tự chuyển sang <strong>WAV 24kHz mono</strong>.
+              </p>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="sourceAudioFile" type="file" accept="audio/*" class="hidden" onchange="handleCloneAudioFile(event, 'source')" />
+                <button type="button" onclick="document.getElementById('sourceAudioFile').click()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer">
+                  <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                  <span>Chọn file mẫu</span>
+                </button>
+                <button id="recSourceBtn" type="button" onclick="toggleMicRecording('source')" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-xs font-semibold transition cursor-pointer">
+                  <i data-lucide="mic" class="w-3.5 h-3.5"></i>
+                  <span>Ghi âm trực tiếp</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Ô 2: File xác nhận đồng ý (Bắt buộc theo chính sách Google) -->
+            <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-slate-800">2. File xác nhận đồng ý (Bắt buộc)</span>
+                <span id="consentAudioBadge" class="text-[11px] font-semibold text-slate-400">Chưa có file</span>
+              </div>
+              <p class="text-[11px] text-slate-600 leading-relaxed bg-violet-50/70 border border-violet-100 rounded-lg px-2 py-1">
+                Cùng người nói đọc rõ câu: <em>"I am the owner of this voice and I consent to Google using this voice to create a synthetic voice model."</em>
+              </p>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="consentAudioFile" type="file" accept="audio/*" class="hidden" onchange="handleCloneAudioFile(event, 'consent')" />
+                <button type="button" onclick="document.getElementById('consentAudioFile').click()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer">
+                  <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                  <span>Chọn file xác nhận</span>
+                </button>
+                <button id="recConsentBtn" type="button" onclick="toggleMicRecording('consent')" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-xs font-semibold transition cursor-pointer">
+                  <i data-lucide="mic" class="w-3.5 h-3.5"></i>
+                  <span>Ghi âm xác nhận</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hàng 3: Phong cách đọc + Nút Nhân bản giọng + Nghe thử -->
+          <div class="flex flex-wrap items-end justify-between gap-2.5">
+            <div class="flex-1 min-w-[220px] space-y-1">
+              <label for="geminiStyleInput" class="block text-[11px] font-bold text-slate-700">
+                Chỉ đạo phong cách đọc (speech_metadata.style)
+              </label>
+              <input id="geminiStyleInput" type="text" onchange="saveGeminiConfig()" value="warm, gentle, clear corporate training narrator, natural pacing" class="w-full bg-white border border-slate-200 focus:border-violet-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none" />
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="createCloneVoiceBtn" type="button" onclick="createReplicatedVoice()" class="hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold transition shadow-sm cursor-pointer">
+                <i data-lucide="dna" class="w-3.5 h-3.5"></i>
+                <span>Nhân bản giọng ngay</span>
+              </button>
+
+              <button type="button" onclick="testGeminiVoice()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-violet-100 hover:bg-violet-200 text-violet-800 border border-violet-200 text-xs font-bold transition cursor-pointer">
+                <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+                <span id="testGeminiVoiceLabel">Nghe thử giọng Studio</span>
+              </button>
+            </div>
+          </div>
+
+          <p id="geminiCloneStatus" class="text-[11px] text-slate-500">
+            Sẵn sàng dùng <strong>Giọng Studio Gemini 3.8</strong> (miễn phí trên Free Tier). Nhập API Key và bấm Nghe thử.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- KHU VỰC BIÊN TẬP KỊCH BẢN & PHIÊN ÂM TỰ ĐỘNG (CÓ THỂ THU GỌN)        -->
+    <!-- ===================================================================== -->
+    <section class="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="toggleEditorPanel()" class="inline-flex items-center gap-2 text-left cursor-pointer">
+            <i id="editorChevron" data-lucide="chevron-down" class="w-4 h-4 text-slate-500 transition-transform"></i>
+            <span class="text-xs sm:text-sm font-bold text-slate-800">Biên tập Kịch bản &amp; Phiên âm Giọng đọc</span>
+            <span id="editorSlideBadge" class="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
+              Chưa có trang
+            </span>
+          </button>
+
+          <button id="slideLangToggleBtn" type="button" onclick="toggleCurrentSlideLanguage()" class="hidden inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[11px] font-bold transition cursor-pointer" title="Nhấn để chuyển nhanh ngôn ngữ đọc của riêng trang này (Việt ↔ Anh)">
+            <span>Ngôn ngữ trang: Tiếng Việt</span>
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="testCurrentSlideVoice()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition cursor-pointer">
+            <i data-lucide="play-circle" class="w-3.5 h-3.5"></i>
+            <span>Đọc thử trang này</span>
+          </button>
+
+          <button id="aiRefineSlideBtn" type="button" onclick="aiRefineCurrentSlide()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold transition cursor-pointer" title="Dùng Gemini AI đọc nội dung/hình ảnh trang này để viết kịch bản tự nhiên hơn (cần Gemini API Key)">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            <span>AI viết lại trang này</span>
+          </button>
+
+          <button id="aiRefineAllBtn" type="button" onclick="toggleAiBatchRefine()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-xs font-semibold transition cursor-pointer" title="Dùng Gemini AI tự động tinh chỉnh kịch bản cho toàn bộ phạm vi trang (cần Gemini API Key)">
+            <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+            <span id="aiRefineAllLabel">AI tinh chỉnh toàn bộ</span>
+          </button>
+
+          <button type="button" onclick="resetCurrentSlideScript()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-medium transition cursor-pointer" title="Tạo lại kịch bản tự động từ nội dung gốc của trang này">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            <span>Tạo lại tự động</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="editorBody" class="p-4 space-y-3">
+        <!-- Tiến độ AI tinh chỉnh hàng loạt (chỉ hiện khi đang chạy) -->
+        <div id="aiBatchProgressBox" class="hidden bg-violet-50 border border-violet-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-violet-900">
+          <div class="flex items-center gap-2">
+            <i data-lucide="loader-2" class="w-4 h-4 text-violet-600 animate-spin shrink-0"></i>
+            <span id="aiBatchProgressText" class="font-semibold">Đang dùng Gemini AI soạn kịch bản...</span>
+          </div>
+          <div class="w-40 h-1.5 bg-violet-200 rounded-full overflow-hidden">
+            <div id="aiBatchProgressBar" class="h-full bg-violet-600 rounded-full transition-all duration-200" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Cột 1: Phụ đề hiển thị chuẩn -->
+          <div class="space-y-1.5">
+            <label for="subtitleInput" class="flex items-center justify-between text-xs font-bold text-slate-700">
+              <span>Phụ đề hiển thị (Chữ chuẩn trên màn hình)</span>
+              <span class="text-[11px] font-normal text-slate-400">Tự động cập nhật</span>
+            </label>
+            <textarea
+              id="subtitleInput"
+              rows="4"
+              disabled
+              placeholder="Tải lên file PDF để hệ thống tự động tạo phụ đề chuẩn cho từng trang..."
+              oninput="onSubtitleEdit()"
+              class="w-full bg-slate-50 border border-slate-200 focus:border-sky-500 focus:bg-white rounded-xl p-3 text-xs sm:text-sm text-slate-800 leading-relaxed focus:outline-none resize-y disabled:opacity-60"
+            ></textarea>
+          </div>
+
+          <!-- Cột 2: Phiên âm giọng đọc TTS -->
+          <div class="space-y-1.5">
+            <label for="speechInput" class="flex items-center justify-between text-xs font-bold text-sky-800">
+              <span>Phiên âm giọng đọc (Web Speech đọc từ tiếng Anh chuẩn)</span>
+              <span class="text-[11px] font-normal text-sky-600">Ngắt nghỉ 280ms sau dấu . / ;</span>
+            </label>
+            <textarea
+              id="speechInput"
+              rows="4"
+              disabled
+              placeholder="Bản phiên âm chuẩn phát âm tiếng Anh sẽ tự động xuất hiện sau khi phân tích file PDF..."
+              oninput="onSpeechEdit()"
+              class="w-full bg-sky-50/40 border border-sky-200 focus:border-sky-500 focus:bg-white rounded-xl p-3 text-xs sm:text-sm text-slate-800 leading-relaxed focus:outline-none resize-y disabled:opacity-60"
+            ></textarea>
+          </div>
+        </div>
+
+        <!-- Khung xem nhanh văn bản trích xuất từ PDF của trang hiện tại -->
+        <div id="extractedTextBox" class="hidden bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 text-[11px] text-slate-600">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="font-bold text-slate-700">Nội dung gốc trích xuất tự động từ trang PDF:</span>
+            <span id="extractedTextStats" class="font-mono text-slate-400">0 ký tự</span>
+          </div>
+          <p id="extractedPdfTextPreview" class="line-clamp-2 leading-relaxed text-slate-500"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer bảo mật & hướng dẫn nhanh -->
+    <footer class="w-full text-center text-[11px] text-slate-400 pb-3 pt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+      <span class="inline-flex items-center gap-1">
+        <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-500"></i>
+        <span>Xử lý 100% trực tiếp trên trình duyệt — File PDF không tải lên máy chủ</span>
+      </span>
+      <span>•</span>
+      <span>Khuyên dùng <strong>Microsoft Edge</strong> hoặc <strong>Chrome</strong> trên máy tính để xuất <strong>MP4 (H.264)</strong> mượt nhất</span>
+    </footer>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // TRẠNG THÁI ỨNG DỤNG (KHỞI ĐỘNG TRỐNG — CHỈ PHÂN TÍCH KHI NGƯỜI DÙNG TẢI FILE)
+    // =========================================================================
+    let slides = [];                // Trống ban đầu; tự động sinh 100% từ file PDF tải lên
+    let pdfDoc = null;              // Đối tượng PDFDocumentProxy để render không giới hạn trang
+    let pdfFileName = '';
+    let pdfSlideImages = [];        // Cache DataURL theo từng trang (lazy render + preload)
+    let pdfRenderPromises = new Map();
+    let pdfPageStructuredData = []; // Dữ liệu chữ trích xuất theo tọa độ cho từng trang
+    let isPdfMode = false;
+    let currentIndex = 0;
+    let rangeStart = 1;             // Trang bắt đầu (1-based)
+    let rangeEnd = 1;               // Trang kết thúc (1-based)
+    let isPlaying = false;
+    let speechRate = 0.90;          // Mặc định dịu nhẹ, thong thả
+    let speechPitch = 1.06;         // Mặc định tông nữ ấm áp, dễ nghe
+    let availableVoices = [];
+    let selectedVoiceIndex = -1;
+    let availableEnVoices = [];
+    let selectedEnVoiceIndex = -1;
+    let scriptLangMode = 'auto';    // 'auto' (tự nhận diện từng trang) | 'vi' | 'en'
+    let preferredGender = 'female'; // 'female' hoặc 'male'
+    let activeTimers = [];
+    let speechSessionId = 0;
+    let editorOpen = true;
+    let showSubtitleBar = true;
+    let toastTimer = null;
+
+    // Trạng thái AI tinh chỉnh kịch bản hàng loạt
+    let isAiBatchRunning = false;
+    let aiBatchAbort = false;
+
+    // Trạng thái Gemini 3.8 TTS (Studio & Nhân bản giọng)
+    let voiceEngine = 'browser';    // 'browser' | 'gemini38'
+    let geminiVoiceMode = 'studio'; // 'studio' (Free Tier) | 'clone' (Paid Tier 1+)
+    let cloneSourceWavB64 = '';
+    let cloneConsentWavB64 = '';
+    let micRecorder = null;
+    let micChunks = [];
+    let micRecorderTarget = null;
+    let geminiAudioEl = null;
+    const geminiAudioCache = new Map();
+    let lastGeminiTtsCallTs = 0;
+
+    // Trạng thái Xuất & Ghi Video (.mp4 / .webm)
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let exportStream = null;
+    let canvasRenderTimer = null;
+    let recordingStatsTimer = null;
+    let recordingStartTime = 0;
+    let isExportRecording = false;
+    let exportFileName = 'Video_Huong_Dan_PDF.mp4';
+    let lastExportedBlobUrl = '';
+    let exportAudioCtx = null;
+    let exportAudioDest = null;
+    let exportMediaSource = null;
+
+    // =========================================================================
+    // THAM CHIẾU DOM ĐẦY ĐỦ
+    // =========================================================================
+    const pdfFileInput = document.getElementById('pdfFileInput');
+    const stageWrapper = document.getElementById('stageWrapper');
+    const emptyStageLayer = document.getElementById('emptyStageLayer');
+    const pdfImgLayer = document.getElementById('pdfImgLayer');
+    const uploadPdfBtnLabel = document.getElementById('uploadPdfBtnLabel');
+    const pdfLoadingOverlay = document.getElementById('pdfLoadingOverlay');
+    const pdfLoadingBar = document.getElementById('pdfLoadingBar');
+    const pdfLoadingPct = document.getElementById('pdfLoadingPct');
+    const pdfLoadingText = document.getElementById('pdfLoadingText');
+    const dragDropOverlay = document.getElementById('dragDropOverlay');
+    const centerPlayBtn = document.getElementById('centerPlayBtn');
+
+    const subtitleBarWrapper = document.getElementById('subtitleBarWrapper');
+    const subtitleDisplay = document.getElementById('subtitleDisplay');
+    const slideProgressBar = document.getElementById('slideProgressBar');
+    const slideSelector = document.getElementById('slideSelector');
+    const playPauseIcon = document.getElementById('playPauseIcon');
+    const playPauseLabel = document.getElementById('playPauseLabel');
+    const playbackStatus = document.getElementById('playbackStatus');
+    const toggleSubtitleBtn = document.getElementById('toggleSubtitleBtn');
+    const toggleSubtitleLabel = document.getElementById('toggleSubtitleLabel');
+    const autoAdvanceToggle = document.getElementById('autoAdvanceToggle');
+
+    const modeBadge = document.getElementById('modeBadge');
+    const modeDot = document.getElementById('modeDot');
+    const modeText = document.getElementById('modeText');
+    const appTitle = document.getElementById('appTitle');
+    const appSubtitle = document.getElementById('appSubtitle');
+    const exportRangeSummary = document.getElementById('exportRangeSummary');
+    const exportFormatSelect = document.getElementById('exportFormatSelect');
+    const mp4SupportBadge = document.getElementById('mp4SupportBadge');
+    const pageCounterBadge = document.getElementById('pageCounterBadge');
+    const scriptSourceBadge = document.getElementById('scriptSourceBadge');
+    const rangeStartInput = document.getElementById('rangeStartInput');
+    const rangeEndInput = document.getElementById('rangeEndInput');
+    const linearProgressFill = document.getElementById('linearProgressFill');
+    const exportModal = document.getElementById('exportModal');
+    const exportDoneModal = document.getElementById('exportDoneModal');
+    const exportedVideoPreview = document.getElementById('exportedVideoPreview');
+    const exportedFileMeta = document.getElementById('exportedFileMeta');
+    const directDownloadLink = document.getElementById('directDownloadLink');
+    const exportVideoBtn = document.getElementById('exportVideoBtn');
+    const recordingControlsWrap = document.getElementById('recordingControlsWrap');
+    const recordingStatsText = document.getElementById('recordingStatsText');
+    const stopRecordBtn = document.getElementById('stopRecordBtn');
+
+    const voiceSelect = document.getElementById('voiceSelect');
+    const enVoiceSelect = document.getElementById('enVoiceSelect');
+    const englishVoiceRow = document.getElementById('englishVoiceRow');
+    const activeEnVoiceName = document.getElementById('activeEnVoiceName');
+    const langAutoBtn = document.getElementById('langAutoBtn');
+    const langViBtn = document.getElementById('langViBtn');
+    const langEnBtn = document.getElementById('langEnBtn');
+    const slideLangToggleBtn = document.getElementById('slideLangToggleBtn');
+    const genderFemaleBtn = document.getElementById('genderFemaleBtn');
+    const genderMaleBtn = document.getElementById('genderMaleBtn');
+    const testBrowserVoiceLabel = document.getElementById('testBrowserVoiceLabel');
+    const speedSlider = document.getElementById('speedSlider');
+    const speedValue = document.getElementById('speedValue');
+    const pitchSlider = document.getElementById('pitchSlider');
+    const pitchValue = document.getElementById('pitchValue');
+    const activeVoiceName = document.getElementById('activeVoiceName');
+    const voiceGenderBadge = document.getElementById('voiceGenderBadge');
+    const maleVoiceNotice = document.getElementById('maleVoiceNotice');
+    const maleVoiceNoticeText = document.getElementById('maleVoiceNoticeText');
+
+    const editorChevron = document.getElementById('editorChevron');
+    const editorSlideBadge = document.getElementById('editorSlideBadge');
+    const editorBody = document.getElementById('editorBody');
+    const subtitleInput = document.getElementById('subtitleInput');
+    const speechInput = document.getElementById('speechInput');
+    const aiRefineSlideBtn = document.getElementById('aiRefineSlideBtn');
+    const aiRefineAllBtn = document.getElementById('aiRefineAllBtn');
+    const aiRefineAllLabel = document.getElementById('aiRefineAllLabel');
+    const aiBatchProgressBox = document.getElementById('aiBatchProgressBox');
+    const aiBatchProgressText = document.getElementById('aiBatchProgressText');
+    const aiBatchProgressBar = document.getElementById('aiBatchProgressBar');
+    const extractedTextBox = document.getElementById('extractedTextBox');
+    const extractedTextStats = document.getElementById('extractedTextStats');
+    const extractedPdfTextPreview = document.getElementById('extractedPdfTextPreview');
+
+    const engineBrowserBtn = document.getElementById('engineBrowserBtn');
+    const engineGeminiBtn = document.getElementById('engineGeminiBtn');
+    const engineStatusPill = document.getElementById('engineStatusPill');
+    const browserVoiceControls = document.getElementById('browserVoiceControls');
+    const geminiVoicePanel = document.getElementById('geminiVoicePanel');
+    const geminiModeStudioBtn = document.getElementById('geminiModeStudioBtn');
+    const geminiModeCloneBtn = document.getElementById('geminiModeCloneBtn');
+    const geminiStudioVoiceBox = document.getElementById('geminiStudioVoiceBox');
+    const geminiStudioVoiceSelect = document.getElementById('geminiStudioVoiceSelect');
+    const geminiCloneVoiceIdBox = document.getElementById('geminiCloneVoiceIdBox');
+    const geminiCloneUploadArea = document.getElementById('geminiCloneUploadArea');
+    const geminiTierBanner = document.getElementById('geminiTierBanner');
+    const geminiQuotaBanner = document.getElementById('geminiQuotaBanner');
+    const geminiQuotaDetail = document.getElementById('geminiQuotaDetail');
+    const testGeminiVoiceLabel = document.getElementById('testGeminiVoiceLabel');
+    const geminiApiKeyInput = document.getElementById('geminiApiKeyInput');
+    const geminiModelSelect = document.getElementById('geminiModelSelect');
+    const geminiVoiceIdInput = document.getElementById('geminiVoiceIdInput');
+    const geminiStyleInput = document.getElementById('geminiStyleInput');
+    const sourceAudioBadge = document.getElementById('sourceAudioBadge');
+    const consentAudioBadge = document.getElementById('consentAudioBadge');
+    const recSourceBtn = document.getElementById('recSourceBtn');
+    const recConsentBtn = document.getElementById('recConsentBtn');
+    const createCloneVoiceBtn = document.getElementById('createCloneVoiceBtn');
+    const geminiCloneStatus = document.getElementById('geminiCloneStatus');
+
+    // =========================================================================
+    // BỘ TỪ ĐIỂN PHIÊN ÂM TIẾNG ANH & BỘ TỰ ĐỘNG SOẠN KỊCH BẢN CHO MỌI TRANG PDF
+    // =========================================================================
+    const ENGLISH_PHONETIC_RULES = [
+      [/\bAsia\s+Packaging\s+Industries\b/gi, 'Ây dơ Pác kít ging In đớt tri'],
+      [/\bHRIS\.VN\b/gi, 'Hát Rờ I Ét chấm Vê En'],
+      [/\bHRIS\b/gi, 'Hát Rờ I Ét'],
+      [/\bMobile\s*App\b/gi, 'Mô bai Áp'],
+      [/\bPortal\s*App\b/gi, 'Pót tồ Áp'],
+      [/\bCheck[\s-]*in\b/gi, 'Chéc in'],
+      [/\bCheck[\s-]*out\b/gi, 'Chéc ao'],
+      [/\bQR\s*code\b/gi, 'Qui A cốt'],
+      [/\bQR\b/g, 'Qui A'],
+      [/\bGPS\b/gi, 'Di Pi Ét'],
+      [/\bWi[\s-]*fi\b/gi, 'Oai phai'],
+      [/\b5G\b/gi, 'năm Gờ'],
+      [/\b4G\b/gi, 'bốn Gờ'],
+      [/\bPASSWORD\b/gi, 'Pát uốt'],
+      [/\bUSER\b/gi, 'Diu dơ'],
+      [/\bMenu\b/gi, 'Me niu'],
+      [/\bAdmin\b/gi, 'Át min'],
+      [/\bApp\b/gi, 'Áp'],
+      [/\bTab\b/gi, 'Táp'],
+      [/\bFile\b/gi, 'Phai'],
+      [/\bHR\b/g, 'Hát Rờ'],
+      [/\bOT\b/g, 'Ô Tê'],
+      [/\bKPI\b/g, 'Ca Pê I'],
+      [/\bSOP\b/g, 'Ét Ô Pê'],
+      [/\bOTP\b/g, 'Ô Tê Pê'],
+      [/\bPDF\b/gi, 'Pê Đê Ép'],
+      [/\bExcel\b/gi, 'Ích xeo'],
+      [/\bEmail\b/gi, 'I meo'],
+      [/\bOnline\b/gi, 'On lai'],
+      [/\bOffline\b/gi, 'Ọp lai'],
+      [/\bLogin\b/gi, 'Lóc in'],
+      [/\bLogout\b/gi, 'Lóc ao'],
+      [/\bDownload\b/gi, 'Đao loát'],
+      [/\bUpload\b/gi, 'Úp loát'],
+      [/\bUpdate\b/gi, 'Úp đết'],
+      [/\bClick\b/gi, 'Cờ lích'],
+      [/\bLink\b/gi, 'Linh'],
+      [/\bProfile\b/gi, 'Pờ rô phai'],
+      [/\bDashboard\b/gi, 'Đát bo'],
+      [/\bReport\b/gi, 'Rì pót'],
+      [/\bSystem\b/gi, 'Xít tầm'],
+      [/\bThank\s+you(\s+for\s+your\s+attention)?\b/gi, 'Thánh kiu'],
+      [/\bapi@@2026\b/gi, 'A Pê I, a còng, a còng, hai không hai sáu'],
+      [/\bLĐ\s*nữ\b/gi, 'lao động nữ'],
+      [/\b(\d+)\s*h\s*\/\s*ngày\b/gi, '$1 giờ mỗi ngày'],
+      [/\b(\d+)\s*h\b/gi, '$1 giờ'],
+      [/\b(\d{1,2}):00\b/g, '$1 giờ'],
+      [/\b0\d{3,}\b/g, (m) => m.split('').map(d => ({
+        '0': 'không', '1': 'một', '2': 'hai', '3': 'ba', '4': 'bốn',
+        '5': 'năm', '6': 'sáu', '7': 'bảy', '8': 'tám', '9': 'chín'
+      }[d] || d)).join(' ')],
+      [/\bVD\s*:/gi, 'Ví dụ:'],
+      [/\s*->\s*/g, ', sau đó '],
+      [/\s*→\s*/g, ', sau đó '],
+      [/“([^”]+)”/g, '$1'],
+      [/"([^"]+)"/g, '$1'],
+      [/dấu\s*\+/gi, 'dấu cộng'],
+      [/“\+”|\(\+\)|'\+'/g, 'dấu cộng']
+    ];
+
+    function buildVietnamesePhoneticSpeech(text) {
+      let out = (text || '').trim();
+      for (const [pattern, replacement] of ENGLISH_PHONETIC_RULES) {
+        out = out.replace(pattern, replacement);
+      }
+      out = out
+        .replace(/;/g, '.')
+        .replace(/\s*\/\s*/g, ' hoặc ')
+        .replace(/\s*-\s*/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return out;
+    }
+
+    function cleanPdfString(str) {
+      return (str || '')
+        .replace(/\u00A0/g, ' ')
+        .replace(/[•▪◦●■◆▶►]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    // Tự động nhận diện ngôn ngữ của trang slide ('vi' hoặc 'en')
+    function detectSlideLanguage(text) {
+      const sample = (text || '').trim();
+      if (!sample) return scriptLangMode === 'en' ? 'en' : 'vi';
+
+      // Đếm ký tự có dấu đặc trưng tiếng Việt
+      const viStrictMatches = sample.match(/[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/gi) || [];
+      const viGeneralMatches = sample.match(/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/gi) || [];
+      const words = sample.split(/\s+/).filter(Boolean);
+
+      if (viStrictMatches.length >= 2) return 'vi';
+      if (viGeneralMatches.length >= 3) return 'vi';
+      if (viStrictMatches.length >= 1 && words.length <= 8) return 'vi';
+
+      // Nếu không có dấu tiếng Việt và có chữ cái Latin -> nhận diện là tiếng Anh
+      const latinLetters = (sample.match(/[A-Za-z]/g) || []).length;
+      if (latinLetters >= 4) return 'en';
+      return 'vi';
+    }
+
+    // Lấy ngôn ngữ thực tế sẽ dùng để đọc cho trang slideIdx
+    function getEffectiveSlideLang(slideIdx) {
+      if (scriptLangMode === 'vi') return 'vi';
+      if (scriptLangMode === 'en') return 'en';
+      const slide = slides[slideIdx];
+      if (!slide) return 'vi';
+      if (slide.lang === 'en' || slide.lang === 'vi') return slide.lang;
+      return detectSlideLanguage(slide.rawText || slide.subtitle || '');
+    }
+
+    // Lọc bỏ nhãn giao diện nhỏ nằm bên trong ảnh mô phỏng điện thoại
+    function filterPhoneMockupNoise(items, pageWidth, pageHeight) {
+      if (items.length < 10) return items;
+
+      const sortedSizes = items.map(it => it.fontSize).sort((a, b) => a - b);
+      const q75Font = sortedSizes[Math.floor(sortedSizes.length * 0.75)] || 12;
+      const smallThreshold = Math.max(8.5, q75Font * 0.56);
+
+      const smallItems = items.filter(it => it.fontSize <= smallThreshold);
+      const normalItems = items.filter(it => it.fontSize > smallThreshold);
+
+      if (normalItems.length >= 4 && smallItems.length >= 8) {
+        return normalItems;
+      }
+
+      return items.filter(it => {
+        const t = it.text.trim();
+        if (/^(14:11|13:51|\d{2,3}\+|TA LE MINH|DƯƠNG KIM PHƯỢNG|Production Operator|Nhân viên văn phòng)$/i.test(t)) {
+          return false;
+        }
+        return true;
+      });
+    }
+
+    // Trích xuất văn bản trang PDF theo đúng bố cục thị giác (Cột + Cỡ chữ + Thứ tự dòng)
+    async function extractStructuredPageText(page) {
+      const viewport = page.getViewport({ scale: 1.0 });
+      const content = await page.getTextContent();
+      let items = (content.items || [])
+        .map(item => {
+          const text = (item.str || '').replace(/\s+/g, ' ');
+          const tx = item.transform || [1, 0, 0, 1, 0, 0];
+          const fontSize = Math.hypot(tx[0], tx[1]) || item.height || 10;
+          return {
+            text,
+            x: tx[4] || 0,
+            y: tx[5] || 0,
+            w: item.width || 0,
+            fontSize
+          };
+        })
+        .filter(it => it.text.trim().length > 0);
+
+      if (items.length === 0) {
+        return { lines: [], headingLines: [], rawText: '', pageWidth: viewport.width };
+      }
+
+      items = filterPhoneMockupNoise(items, viewport.width, viewport.height);
+
+      items.sort((a, b) => {
+        const yDiff = b.y - a.y;
+        if (Math.abs(yDiff) > Math.max(4, Math.min(a.fontSize, b.fontSize) * 0.45)) {
+          return yDiff;
+        }
+        return a.x - b.x;
+      });
+
+      const rawLines = [];
+      for (const item of items) {
+        let matched = null;
+        for (const group of rawLines) {
+          const tol = Math.max(5, Math.min(group.avgFont, item.fontSize) * 0.48);
+          const sameY = Math.abs(group.y - item.y) <= tol;
+          const xGap = item.x - group.maxX;
+          if (sameY && xGap < viewport.width * 0.14) {
+            matched = group;
+            break;
+          }
+        }
+        if (matched) {
+          matched.items.push(item);
+          matched.maxFont = Math.max(matched.maxFont, item.fontSize);
+          matched.minX = Math.min(matched.minX, item.x);
+          matched.maxX = Math.max(matched.maxX, item.x + Math.max(item.w, item.text.length * item.fontSize * 0.42));
+        } else {
+          rawLines.push({
+            y: item.y,
+            avgFont: item.fontSize,
+            maxFont: item.fontSize,
+            minX: item.x,
+            maxX: item.x + Math.max(item.w, item.text.length * item.fontSize * 0.42),
+            items: [item]
+          });
+        }
+      }
+
+      const lines = [];
+      let globalMaxFont = 0;
+
+      for (const g of rawLines) {
+        g.items.sort((a, b) => a.x - b.x);
+        let lineText = '';
+        let prevEndX = null;
+        for (const it of g.items) {
+          const chunk = it.text.trim();
+          if (!chunk) continue;
+          if (!lineText) {
+            lineText = chunk;
+          } else {
+            const gap = prevEndX !== null ? it.x - prevEndX : 4;
+            lineText += (gap > 1.5 || !/^[,.:;?!)]/.test(chunk)) ? ' ' + chunk : chunk;
+          }
+          prevEndX = it.x + chunk.length * (it.fontSize * 0.45);
+        }
+        lineText = cleanPdfString(lineText);
+        if (!lineText) continue;
+        if (/^\d{1,3}$/.test(lineText) && rawLines.length > 2) continue;
+
+        globalMaxFont = Math.max(globalMaxFont, g.maxFont);
+        lines.push({
+          text: lineText,
+          fontSize: g.maxFont,
+          x: g.minX,
+          y: g.y
+        });
+      }
+
+      const midX = viewport.width * 0.48;
+      const bodyLines = lines.filter(l => l.fontSize < globalMaxFont * 0.85);
+      const leftLines = bodyLines.filter(l => l.x < midX * 0.88);
+      const rightLines = bodyLines.filter(l => l.x >= midX * 0.88);
+
+      let orderedLines;
+      if (leftLines.length >= 2 && rightLines.length >= 2) {
+        const topHeadings = lines
+          .filter(l => l.fontSize >= globalMaxFont * 0.85)
+          .sort((a, b) => b.fontSize - a.fontSize || b.y - a.y);
+        leftLines.sort((a, b) => b.y - a.y);
+        rightLines.sort((a, b) => b.y - a.y);
+        orderedLines = [...topHeadings, ...leftLines, ...rightLines];
+      } else {
+        orderedLines = [...lines].sort((a, b) => b.y - a.y || a.x - b.x);
+      }
+
+      const headingLines = [...lines]
+        .filter(l => l.fontSize >= globalMaxFont * 0.80 && !/^(TÌM HIỂU NGAY|LƯU Ý|Bước\s*\d+|Step\s*\d+)/i.test(l.text))
+        .sort((a, b) => b.fontSize - a.fontSize || b.y - a.y)
+        .slice(0, 3)
+        .map(l => l.text);
+
+      return {
+        lines: orderedLines,
+        headingLines,
+        rawText: orderedLines.map(l => l.text).join('\n'),
+        pageWidth: viewport.width
+      };
+    }
+
+    function ensureSentencePunctuation(text) {
+      const cleaned = (text || '').trim();
+      if (!cleaned) return '';
+      return /[.?!]$/.test(cleaned) ? cleaned : `${cleaned}.`;
+    }
+
+    // Tự động phân tích nội dung từng trang PDF & tạo kịch bản hướng dẫn từng bước tự nhiên (Hỗ trợ cả Việt & Anh)
+    function autoGenerateScriptForPage(pageNum, totalPages, extracted, forcedLang = null) {
+      const lines = (extracted?.lines || []).map(l => l.text).filter(Boolean);
+      const rawText = (extracted?.rawText || '').trim();
+      const detectedLang = forcedLang || (scriptLangMode === 'auto' ? detectSlideLanguage(rawText) : scriptLangMode);
+
+      // ------------------ NHÁNH TIẾNG ANH (ENGLISH) ------------------
+      if (detectedLang === 'en') {
+        if (lines.length === 0) {
+          const title = `Slide ${pageNum} – Visual Illustration`;
+          const subtitle = `Slide ${pageNum} displays a visual illustration for this topic. Please observe the screen details, or click "AI viết lại trang này" to describe the image automatically.`;
+          return {
+            id: pageNum,
+            title,
+            subtitle,
+            speech: subtitle,
+            rawText: '',
+            lang: 'en',
+            source: 'auto-image'
+          };
+        }
+
+        const joinedAll = lines.join(' ');
+        if (/thank\s*you|questions\s*\?|q\s*&\s*a|the\s*end/i.test(joinedAll) && lines.length <= 4) {
+          const title = 'Thank You & Closing';
+          const subtitle = 'Thank you for your attention. We hope this walkthrough helps you complete your tasks smoothly and efficiently!';
+          return {
+            id: pageNum,
+            title,
+            subtitle,
+            speech: subtitle,
+            rawText,
+            lang: 'en',
+            source: 'auto'
+          };
+        }
+
+        const filteredLines = lines.filter(l => !/^(\d{1,2}:\d{2})$/i.test(l));
+        let titleCandidate = (extracted.headingLines && extracted.headingLines.length > 0)
+          ? extracted.headingLines.join(' ')
+          : (filteredLines.find(l => !/^Step\s*\d+/i.test(l) && !/^Note\b/i.test(l)) || filteredLines[0] || `Slide ${pageNum}`);
+
+        const shortTitle = titleCandidate.length > 68
+          ? titleCandidate.slice(0, 65).trim() + '...'
+          : titleCandidate;
+
+        if (pageNum === 1) {
+          const headings = extracted.headingLines || [];
+          const rest = filteredLines.filter(l => !headings.includes(l));
+          const orderedCover = [...headings, ...rest].join(' ');
+          const subtitle = `Welcome everyone. Let's walk through this guide: ${ensureSentencePunctuation(orderedCover)}`;
+          return {
+            id: pageNum,
+            title: shortTitle,
+            subtitle,
+            speech: subtitle,
+            rawText,
+            lang: 'en',
+            source: 'auto'
+          };
+        }
+
+        const numberedItems = [];
+        for (const line of filteredLines) {
+          const m = line.match(/^0?(\d{1,2})[.)\-–:]\s*(.+)$/);
+          if (m) numberedItems.push({ num: parseInt(m[1], 10), text: m[2].trim() });
+        }
+        if (numberedItems.length >= 3) {
+          numberedItems.sort((a, b) => a.num - b.num);
+          const listStr = numberedItems.map(it => `Section ${it.num}: ${it.text}`).join('; ');
+          const subtitle = `${titleCandidate} covers ${numberedItems.length} key sections: ${ensureSentencePunctuation(listStr)}`;
+          return {
+            id: pageNum,
+            title: shortTitle,
+            subtitle,
+            speech: subtitle,
+            rawText,
+            lang: 'en',
+            source: 'auto'
+          };
+        }
+
+        const enStepPattern = /Step\s*(\d+)\s*[:.\-–]?\s*([\s\S]*?)(?=Step\s*\d+\s*[:.\-–]?|Note\s*[:.\-–]|Tip\s*[:.\-–]|Important\s*[:.\-–]|$)/gi;
+        const flatText = filteredLines.join(' | ');
+        const stepsMap = new Map();
+        let match;
+        while ((match = enStepPattern.exec(flatText)) !== null) {
+          const stepNo = parseInt(match[1], 10);
+          const stepBody = cleanPdfString(match[2].replace(/\|/g, ', '));
+          if (stepBody) {
+            stepsMap.set(stepNo, stepsMap.has(stepNo) ? `${stepsMap.get(stepNo)}. ${stepBody}` : stepBody);
+          }
+        }
+
+        const notes = [];
+        const otherLines = [];
+        const titleLower = titleCandidate.toLowerCase();
+        for (const line of filteredLines) {
+          if (/^Step\s*\d+/i.test(line)) continue;
+          if (line.toLowerCase() === titleLower || titleLower.includes(line.toLowerCase())) continue;
+          if (/^(note|tip|important)\b/i.test(line)) {
+            const cleanNote = line.replace(/^(note|tip|important)\s*[:.\-–]?\s*/i, '').trim();
+            if (cleanNote) notes.push(cleanNote);
+            continue;
+          }
+          otherLines.push(line);
+        }
+
+        const parts = [];
+        if (stepsMap.size > 0) {
+          const orderedSteps = Array.from(stepsMap.entries()).sort((a, b) => a[0] - b[0]);
+          const contextHint = otherLines.filter(l => l.length > 6).slice(0, 2).join('. ');
+          if (contextHint) {
+            parts.push(`Next is ${titleCandidate}. ${ensureSentencePunctuation(contextHint)}`);
+          } else {
+            parts.push(`To complete ${titleCandidate}, follow these steps.`);
+          }
+          for (const [stepNo, body] of orderedSteps) {
+            parts.push(`Step ${stepNo}: ${ensureSentencePunctuation(body)}`);
+          }
+          if (notes.length > 0) {
+            parts.push(`Please note: ${ensureSentencePunctuation(notes.join('. '))}`);
+          }
+        } else if (filteredLines.length <= 3) {
+          const summary = otherLines.length > 0
+            ? `${titleCandidate}. ${ensureSentencePunctuation(otherLines.join('. '))}`
+            : ensureSentencePunctuation(titleCandidate);
+          parts.push(`Now let's move on to ${summary}`);
+        } else {
+          parts.push(`In ${titleCandidate}:`);
+          parts.push(otherLines.filter(l => l.length > 2).map(l => ensureSentencePunctuation(l)).join(' '));
+          if (notes.length > 0) {
+            parts.push(`Note: ${ensureSentencePunctuation(notes.join('. '))}`);
+          }
+        }
+
+        const subtitle = cleanPdfString(parts.join(' ').replace(/\.\./g, '.'));
+        return {
+          id: pageNum,
+          title: shortTitle,
+          subtitle,
+          speech: subtitle, // Giữ nguyên tiếng Anh chuẩn cho giọng đọc English
+          rawText,
+          lang: 'en',
+          source: 'auto'
+        };
+      }
+
+      // ------------------ NHÁNH TIẾNG VIỆT (VIETNAMESE) ------------------
+      if (lines.length === 0) {
+        const title = `Trang ${pageNum} – Hình ảnh minh họa`;
+        const subtitle = `Trang số ${pageNum} là hình ảnh minh họa trực quan cho nội dung hướng dẫn. Anh chị vui lòng quan sát chi tiết trên màn hình, hoặc bấm "AI viết lại trang này" để hệ thống tự động đọc chữ trong ảnh.`;
+        return {
+          id: pageNum,
+          title,
+          subtitle,
+          speech: buildVietnamesePhoneticSpeech(subtitle),
+          rawText: '',
+          lang: 'vi',
+          source: 'auto-image'
+        };
+      }
+
+      const joinedAll = lines.join(' ');
+
+      if (/thank\s*you|cảm\s*ơn|kết\s*thúc/i.test(joinedAll) && lines.length <= 4) {
+        const title = 'Lời cảm ơn & Kết thúc';
+        const subtitle = 'Cảm ơn anh chị và các bạn đã theo dõi video hướng dẫn. Chúc anh chị thực hiện thao tác nhanh chóng và hiệu quả!';
+        return {
+          id: pageNum,
+          title,
+          subtitle,
+          speech: buildVietnamesePhoneticSpeech(subtitle),
+          rawText,
+          lang: 'vi',
+          source: 'auto'
+        };
+      }
+
+      const filteredNonUiLines = lines.filter(l => !/^(TÌM HIỂU NGAY|\d{1,2}:\d{2})$/i.test(l));
+      let titleCandidate = (extracted.headingLines && extracted.headingLines.length > 0)
+        ? extracted.headingLines.join(' ')
+        : '';
+
+      if (!titleCandidate) {
+        const firstGood = filteredNonUiLines.find(l => !/^Bước\s*\d+/i.test(l) && !/^LƯU Ý/i.test(l));
+        titleCandidate = firstGood || filteredNonUiLines[0] || `Trang ${pageNum}`;
+      }
+
+      const shortTitle = titleCandidate.length > 68
+        ? titleCandidate.slice(0, 65).trim() + '...'
+        : titleCandidate;
+
+      if (pageNum === 1) {
+        const headings = extracted.headingLines || [];
+        const rest = filteredNonUiLines.filter(l => !headings.includes(l));
+        const orderedCover = [...headings, ...rest].join(' ');
+        const subtitle = `Xin chào anh chị và các bạn. Chào mừng đến với tài liệu: ${ensureSentencePunctuation(orderedCover)}`;
+        return {
+          id: pageNum,
+          title: shortTitle,
+          subtitle,
+          speech: buildVietnamesePhoneticSpeech(subtitle),
+          rawText,
+          lang: 'vi',
+          source: 'auto'
+        };
+      }
+
+      const numberedItems = [];
+      for (const line of filteredNonUiLines) {
+        const m = line.match(/^0?(\d{1,2})[.)\-–:]\s*(.+)$/);
+        if (m) {
+          numberedItems.push({ num: parseInt(m[1], 10), text: m[2].trim() });
+        }
+      }
+      if (numberedItems.length >= 3) {
+        numberedItems.sort((a, b) => a.num - b.num);
+        const listStr = numberedItems.map(it => `Phần ${it.num}: ${it.text}`).join('; ');
+        const subtitle = `${titleCandidate} gồm ${numberedItems.length} nội dung chính: ${ensureSentencePunctuation(listStr)}`;
+        return {
+          id: pageNum,
+          title: shortTitle,
+          subtitle,
+          speech: buildVietnamesePhoneticSpeech(subtitle),
+          rawText,
+          lang: 'vi',
+          source: 'auto'
+        };
+      }
+
+      const stepPattern = /Bước\s*(\d+)\s*[:.\-–]?\s*([\s\S]*?)(?=Bước\s*\d+\s*[:.\-–]?|LƯU\s*Ý\b|Lưu\s*ý\b|Hiển\s*thị\s*danh\s*sách\s*yêu\s*cầu|Chờ\s*duyệt\b|Đã\s*duyệt\b|Từ\s*chối\b|$)/gi;
+      const flatText = filteredNonUiLines.join(' | ');
+      const stepsMap = new Map();
+      let match;
+      while ((match = stepPattern.exec(flatText)) !== null) {
+        const stepNo = parseInt(match[1], 10);
+        const stepBody = cleanPdfString(match[2].replace(/\|/g, ', '));
+        if (stepBody) {
+          if (stepsMap.has(stepNo)) {
+            stepsMap.set(stepNo, `${stepsMap.get(stepNo)}. ${stepBody}`);
+          } else {
+            stepsMap.set(stepNo, stepBody);
+          }
+        }
+      }
+
+      const notes = [];
+      const statusItems = [];
+      const otherLines = [];
+      const titleLower = titleCandidate.toLowerCase();
+
+      for (const line of filteredNonUiLines) {
+        if (/^Bước\s*\d+/i.test(line)) continue;
+        if (line.toLowerCase() === titleLower || titleLower.includes(line.toLowerCase())) continue;
+
+        if (/^lưu\s*ý/i.test(line)) {
+          const cleanNote = line.replace(/^lưu\s*ý\s*[:.\-–]?\s*/i, '').trim();
+          if (cleanNote) notes.push(cleanNote);
+          continue;
+        }
+        if (/^(chờ duyệt|đã duyệt|từ chối|hiển thị danh sách yêu cầu)/i.test(line)) {
+          statusItems.push(line);
+          continue;
+        }
+        otherLines.push(line);
+      }
+
+      const formattedOtherLines = [];
+      for (let i = 0; i < otherLines.length; i++) {
+        const curr = otherLines[i];
+        const next = otherLines[i + 1] || '';
+        const prev = formattedOtherLines[formattedOtherLines.length - 1] || '';
+
+        if (/^(USER|PASSWORD)$/i.test(curr) && prev && !/^(USER|PASSWORD)/i.test(prev)) {
+          formattedOtherLines[formattedOtherLines.length - 1] = `Tại mục ${curr.toUpperCase()}: ${prev}`;
+          continue;
+        }
+        if (/^(USER|PASSWORD)$/i.test(curr) && next) {
+          formattedOtherLines.push(`Tại mục ${curr.toUpperCase()}: ${next}`);
+          i++;
+          continue;
+        }
+        formattedOtherLines.push(curr);
+      }
+
+      const parts = [];
+
+      if (stepsMap.size > 0) {
+        const orderedSteps = Array.from(stepsMap.entries()).sort((a, b) => a[0] - b[0]);
+        const contextHint = formattedOtherLines
+          .filter(l => !/^(lưu ý|ví dụ|đăng ký dành cho|phê duyệt dành cho|xác nhận dành cho)/i.test(l) && l.length > 6)
+          .slice(0, 2)
+          .join('. ');
+
+        if (contextHint) {
+          parts.push(`Tiếp theo là phần ${titleCandidate}. ${ensureSentencePunctuation(contextHint)}`);
+        } else {
+          parts.push(`Để thực hiện ${titleCandidate}, bạn làm theo các bước sau.`);
+        }
+
+        for (const [stepNo, body] of orderedSteps) {
+          parts.push(`Bước ${stepNo}, ${ensureSentencePunctuation(body)}`);
+        }
+
+        if (statusItems.length >= 2) {
+          parts.push('Trên màn hình quản lý sẽ hiển thị rõ 3 trạng thái: Chờ duyệt cho các yêu cầu cần xử lý, Đã duyệt cho các yêu cầu đã được phê duyệt, và Từ chối cho các yêu cầu bị từ chối.');
+        }
+
+        if (notes.length > 0) {
+          parts.push(`Lưu ý quan trọng: ${ensureSentencePunctuation(notes.join('. '))}`);
+        }
+      } else if (filteredNonUiLines.length <= 3) {
+        const summary = formattedOtherLines.length > 0
+          ? `${titleCandidate}. ${ensureSentencePunctuation(formattedOtherLines.join('. '))}`
+          : `${ensureSentencePunctuation(titleCandidate)}`;
+        parts.push(`Tiếp theo, chúng ta cùng chuyển sang mục ${summary}`);
+      } else {
+        parts.push(`Tại phần ${titleCandidate}:`);
+        const contentSentences = formattedOtherLines
+          .filter(l => l.length > 2)
+          .map(l => ensureSentencePunctuation(l));
+        parts.push(contentSentences.join(' '));
+
+        if (statusItems.length >= 2) {
+          parts.push('Hệ thống phân loại rõ danh sách theo các trạng thái Chờ duyệt, Đã duyệt và Từ chối để bạn dễ dàng theo dõi.');
+        }
+        if (notes.length > 0) {
+          parts.push(`Lưu ý: ${ensureSentencePunctuation(notes.join('. '))}`);
+        }
+      }
+
+      const subtitle = cleanPdfString(parts.join(' ').replace(/\.\./g, '.'));
+      return {
+        id: pageNum,
+        title: shortTitle,
+        subtitle,
+        speech: buildVietnamesePhoneticSpeech(subtitle),
+        rawText,
+        lang: 'vi',
+        source: 'auto'
+      };
+    }
+
+    // =========================================================================
+    // RENDER TRANG PDF THEO NHU CẦU (KHÔNG GIỚI HẠN SỐ TRANG, CHỐNG TRÀN RAM)
+    // =========================================================================
+    async function ensurePdfPageRendered(index) {
+      if (!pdfDoc || index < 0 || index >= pdfDoc.numPages) return null;
+      if (pdfSlideImages[index]) return pdfSlideImages[index];
+      if (pdfRenderPromises.has(index)) return pdfRenderPromises.get(index);
+
+      const renderTask = (async () => {
+        try {
+          const page = await pdfDoc.getPage(index + 1);
+          const baseViewport = page.getViewport({ scale: 1.0 });
+          const targetScale = Math.min(2.0, Math.max(1.3, 1800 / Math.max(baseViewport.width, 600)));
+          const viewport = page.getViewport({ scale: targetScale });
+
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          canvas.width = Math.round(viewport.width);
+          canvas.height = Math.round(viewport.height);
+
+          await page.render({ canvasContext: ctx, viewport }).promise;
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.90);
+          pdfSlideImages[index] = dataUrl;
+
+          if (pdfDoc.numPages > 70) {
+            for (let i = 0; i < pdfSlideImages.length; i++) {
+              if (pdfSlideImages[i] && Math.abs(i - currentIndex) > 30) {
+                pdfSlideImages[i] = null;
+              }
+            }
+          }
+
+          return dataUrl;
+        } catch (err) {
+          console.error(`Lỗi render trang PDF ${index + 1}:`, err);
+          return null;
+        } finally {
+          pdfRenderPromises.delete(index);
+        }
+      })();
+
+      pdfRenderPromises.set(index, renderTask);
+      return renderTask;
+    }
+
+    function preloadAdjacentPdfPages(centerIdx) {
+      if (!pdfDoc) return;
+      const targets = [centerIdx + 1, centerIdx + 2, centerIdx - 1];
+      targets.forEach(idx => {
+        if (idx >= 0 && idx < pdfDoc.numPages && !pdfSlideImages[idx]) {
+          ensurePdfPageRendered(idx);
+        }
+      });
+    }
+
+    // =========================================================================
+    // XỬ LÝ TẢI & ĐỌC TOÀN BỘ FILE PDF (KHÔNG GIỚI HẠN SỐ TRANG + TỰ SOẠN KỊCH BẢN)
+    // =========================================================================
+    function triggerPdfUpload() {
+      pdfFileInput.value = '';
+      pdfFileInput.click();
+    }
+
+    pdfFileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (file) handlePdfFile(file);
+    });
+
+    ['dragenter', 'dragover'].forEach(evt => {
+      stageWrapper.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dragDropOverlay.classList.remove('hidden');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach(evt => {
+      stageWrapper.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dragDropOverlay.classList.add('hidden');
+      });
+    });
+
+    stageWrapper.addEventListener('drop', (e) => {
+      const file = e.dataTransfer.files[0];
+      if (file) handlePdfFile(file);
+    });
+
+    async function handlePdfFile(file) {
+      if (!file) return;
+      const isPdfMime = file.type === 'application/pdf' || file.type === 'application/x-pdf';
+      const isPdfExt = (file.name || '').toLowerCase().endsWith('.pdf');
+      if (!isPdfMime && !isPdfExt) {
+        showToast('Vui lòng chọn đúng file định dạng PDF (.pdf).', 'error');
+        return;
+      }
+
+      if (!window.pdfjsLib) {
+        showToast('Không thể tải thư viện PDF.js. Vui lòng kiểm tra kết nối mạng.', 'error');
+        return;
+      }
+
+      if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+
+      stopSpeechAndTimers();
+      aiBatchAbort = true;
+      isPlaying = false;
+      updatePlayUI();
+
+      pdfLoadingOverlay.classList.remove('hidden');
+      pdfLoadingBar.style.width = '4%';
+      pdfLoadingPct.textContent = '4%';
+      pdfLoadingText.textContent = 'Đang mở file PDF & kiểm tra tổng số trang...';
+
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        let loadedPdf;
+        try {
+          const loadingTask = window.pdfjsLib.getDocument({
+            data: new Uint8Array(arrayBuffer.slice(0)),
+            cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+            cMapPacked: true
+          });
+          loadedPdf = await loadingTask.promise;
+        } catch (workerErr) {
+          console.warn('Worker PDF gặp lỗi, tự động chuyển sang chế độ đọc dự phòng:', workerErr);
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+          const fallbackTask = window.pdfjsLib.getDocument({
+            data: new Uint8Array(arrayBuffer.slice(0)),
+            disableWorker: true,
+            cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+            cMapPacked: true
+          });
+          loadedPdf = await fallbackTask.promise;
+        }
+        const totalPages = loadedPdf.numPages;
+
+        pdfDoc = loadedPdf;
+        pdfFileName = file.name.replace(/\.pdf$/i, '');
+        pdfSlideImages = new Array(totalPages).fill(null);
+        pdfRenderPromises.clear();
+        pdfPageStructuredData = new Array(totalPages);
+
+        for (let p = 1; p <= totalPages; p++) {
+          pdfLoadingText.textContent = `Đang đọc nội dung & soạn kịch bản trang ${p} / ${totalPages}...`;
+          const page = await pdfDoc.getPage(p);
+          pdfPageStructuredData[p - 1] = await extractStructuredPageText(page);
+
+          const pct = Math.max(5, Math.round((p / totalPages) * 90));
+          pdfLoadingBar.style.width = `${pct}%`;
+          pdfLoadingPct.textContent = `${pct}%`;
+        }
+
+        const generatedSlides = [];
+        for (let p = 1; p <= totalPages; p++) {
+          const extracted = pdfPageStructuredData[p - 1];
+          generatedSlides.push(autoGenerateScriptForPage(p, totalPages, extracted));
+        }
+
+        slides = generatedSlides;
+        isPdfMode = true;
+        currentIndex = 0;
+        rangeStart = 1;
+        rangeEnd = totalPages;
+        geminiAudioCache.clear();
+
+        pdfLoadingText.textContent = `Đã phát hiện ${totalPages} trang. Đang dựng hình trang 1...`;
+        pdfLoadingBar.style.width = '96%';
+        pdfLoadingPct.textContent = '96%';
+        await ensurePdfPageRendered(0);
+
+        pdfLoadingBar.style.width = '100%';
+        pdfLoadingPct.textContent = '100%';
+
+        appTitle.textContent = `${pdfFileName} (${totalPages} trang)`;
+        appSubtitle.textContent = `Đã tự động nhận diện ${totalPages} trang & soạn kịch bản hướng dẫn cho từng trang`;
+        modeBadge.className = 'inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        modeDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        modeText.textContent = `PDF Đã phân tích (${totalPages} trang)`;
+        uploadPdfBtnLabel.textContent = 'Tải file PDF khác';
+        exportVideoBtn.classList.remove('opacity-50');
+        rangeStartInput.disabled = false;
+        rangeEndInput.disabled = false;
+        subtitleInput.disabled = false;
+        speechInput.disabled = false;
+
+        syncRangeInputsWithTotal();
+        buildSlideSelector();
+        buildProgressChips();
+        await renderCurrentSlide();
+        updatePlayUI();
+        preloadAdjacentPdfPages(0);
+
+        pdfLoadingOverlay.classList.add('hidden');
+        showToast(`Đã đọc xong ${totalPages} trang và tự động tạo kịch bản hướng dẫn cho toàn bộ tài liệu!`, 'success');
+      } catch (err) {
+        console.error('Lỗi đọc PDF:', err);
+        pdfLoadingOverlay.classList.add('hidden');
+        const detail = err?.message ? ` (${err.message})` : '';
+        showToast(`Không thể đọc file PDF này${detail}. Vui lòng thử lại.`, 'error');
+      }
+    }
+
+    // =========================================================================
+    // TINH CHỈNH KỊCH BẢN BẰNG GEMINI AI (GEMINI 3 FLASH PREVIEW + VISION)
+    // =========================================================================
+    function ensureGeminiKeyForAiTool() {
+      const apiKey = geminiApiKeyInput.value.trim();
+      if (!apiKey) {
+        setVoiceEngine('gemini38');
+        setTimeout(() => {
+          geminiApiKeyInput.focus();
+          geminiApiKeyInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+        showToast('Tính năng AI cần Gemini API Key miễn phí từ Google AI Studio. Hãy dán Key vào ô Gemini API Key bên trên!', 'info');
+        return false;
+      }
+      return true;
+    }
+
+    async function fetchWithExponentialBackoff(url, options, maxRetries = 4) {
+      let delay = 1000;
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        const res = await fetch(url, options);
+        if (res.ok || (res.status !== 429 && res.status < 500) || attempt === maxRetries) {
+          return res;
+        }
+        await new Promise(r => setTimeout(r, delay));
+        delay *= 2;
+      }
+    }
+
+    async function callGeminiScriptRefiner(slideIdx) {
+      const apiKey = geminiApiKeyInput.value.trim();
+      if (!apiKey) {
+        throw new Error('Chưa nhập Gemini API Key.');
+      }
+
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+      const pageNum = slideIdx + 1;
+      const total = slides.length;
+      const rawText = (slides[slideIdx]?.rawText || slides[slideIdx]?.subtitle || '').trim();
+      const targetLang = getEffectiveSlideLang(slideIdx);
+
+      const systemPrompt = targetLang === 'en'
+        ? `You are a professional corporate training scriptwriter.
+Task: Based on slide ${pageNum}/${total}, write a clear, warm, step-by-step English narration (2–4 concise, natural sentences).
+Rules:
+1. "title": Concise slide title (<= 60 characters).
+2. "subtitle": Clean English narration text displayed on screen. If there are numbered steps (Step 1, Step 2...), keep them in ascending order.
+3. "speech": Natural spoken English text optimized for text-to-speech (no weird symbols, smooth punctuation).`
+        : `Bạn là biên tập viên kịch bản đào tạo doanh nghiệp tiếng Việt chuyên nghiệp.
+Nhiệm vụ: Từ nội dung trang slide số ${pageNum}/${total}, hãy viết lời thuyết minh hướng dẫn từng bước thật tự nhiên, nhẹ nhàng, mạch lạc, dễ nghe (tối đa 2-4 câu ngắn gọn).
+Quy tắc bắt buộc:
+1. "title": Tiêu đề ngắn gọn của trang (<= 60 ký tự).
+2. "subtitle": Phụ đề tiếng Việt giữ nguyên chính tả tiếng Anh chuẩn (VD: HRIS, Mobile App, QR code, Menu, GPS, Check in, File, Tab...). Nếu có các bước (Bước 1, Bước 2...) phải sắp xếp đúng thứ tự từ nhỏ đến lớn.
+3. "speech": Bản phiên âm giọng đọc tiếng Việt để bộ đọc TTS phát âm chuẩn các từ tiếng Anh (VD: HRIS -> Hát Rờ I Ét, Mobile App -> Mô bai Áp, Menu -> Me niu, GPS -> Di Pi Ét, QR code -> Qui A cốt, File -> Phai, Tab -> Táp, Admin -> Át min, HR -> Hát Rờ), thay dấu ";" bằng dấu ".", không dùng ký hiệu đặc biệt.`;
+
+      const userParts = [{
+        text: targetLang === 'en'
+          ? (rawText.length >= 20
+              ? `Extracted text from slide ${pageNum}/${total}:\n"""\n${rawText}\n"""\nWrite the training narration script in English.`
+              : `Slide ${pageNum}/${total} has very little extracted text ("${rawText}"). Inspect the attached slide image carefully and write a clear step-by-step English narration.`)
+          : (rawText.length >= 20
+              ? `Nội dung văn bản trích xuất từ trang ${pageNum}/${total}:\n"""\n${rawText}\n"""\nHãy tạo kịch bản thuyết minh hướng dẫn chuẩn cho trang này.`
+              : `Trang ${pageNum}/${total} có rất ít văn bản trích xuất ("${rawText}"). Hãy quan sát kỹ hình ảnh slide đính kèm để đọc nội dung và viết kịch bản hướng dẫn từng bước bằng tiếng Việt.`)
+      }];
+
+      if (isPdfMode && rawText.length < 40) {
+        const dataUrl = await ensurePdfPageRendered(slideIdx);
+        if (dataUrl && dataUrl.includes(',')) {
+          userParts.push({
+            inlineData: {
+              mimeType: 'image/jpeg',
+              data: dataUrl.split(',')[1]
+            }
+          });
+        }
+      }
+
+      const payload = {
+        contents: [{ role: 'user', parts: userParts }],
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              title: { type: 'STRING' },
+              subtitle: { type: 'STRING' },
+              speech: { type: 'STRING' }
+            },
+            required: ['title', 'subtitle', 'speech']
+          }
+        }
+      };
+
+      const res = await fetchWithExponentialBackoff(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error?.message || `HTTP ${res.status}`);
+      }
+
+      const jsonText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!jsonText) throw new Error('Gemini không trả về dữ liệu kịch bản.');
+
+      const parsed = JSON.parse(jsonText);
+      const cleanSub = (parsed.subtitle || slides[slideIdx].subtitle).trim();
+      return {
+        title: (parsed.title || slides[slideIdx].title || `Trang ${pageNum}`).trim(),
+        subtitle: cleanSub,
+        speech: targetLang === 'en'
+          ? (parsed.speech || cleanSub).trim()
+          : (parsed.speech || buildVietnamesePhoneticSpeech(cleanSub)).trim()
+      };
+    }
+
+    async function aiRefineCurrentSlide() {
+      if (slides.length === 0) {
+        showToast('Vui lòng tải file PDF lên trước khi dùng AI viết lại kịch bản.', 'info');
+        return;
+      }
+      if (!ensureGeminiKeyForAiTool()) return;
+
+      const idx = currentIndex;
+      aiRefineSlideBtn.disabled = true;
+      const origHtml = aiRefineSlideBtn.innerHTML;
+      aiRefineSlideBtn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Đang soạn...</span>';
+      if (window.lucide) lucide.createIcons();
+
+      try {
+        const refined = await callGeminiScriptRefiner(idx);
+        slides[idx].title = refined.title;
+        slides[idx].subtitle = refined.subtitle;
+        slides[idx].speech = refined.speech;
+        slides[idx].source = 'ai';
+        geminiAudioCache.clear();
+        buildSlideSelector();
+        await renderCurrentSlide();
+        showToast(`Gemini AI đã viết lại kịch bản mượt mà cho Trang ${idx + 1}!`, 'success');
+      } catch (err) {
+        showToast(`Lỗi AI viết kịch bản: ${err.message}`, 'error');
+      } finally {
+        aiRefineSlideBtn.disabled = false;
+        aiRefineSlideBtn.innerHTML = origHtml;
+        if (window.lucide) lucide.createIcons();
+      }
+    }
+
+    async function toggleAiBatchRefine() {
+      if (slides.length === 0) {
+        showToast('Vui lòng tải file PDF lên trước khi dùng AI tinh chỉnh toàn bộ.', 'info');
+        return;
+      }
+      if (isAiBatchRunning) {
+        aiBatchAbort = true;
+        showToast('Đang dừng quá trình AI soạn kịch bản hàng loạt...', 'info');
+        return;
+      }
+      if (!ensureGeminiKeyForAiTool()) return;
+
+      const { startIdx, endIdx } = getRangeBounds();
+      const totalToProcess = endIdx - startIdx + 1;
+      isAiBatchRunning = true;
+      aiBatchAbort = false;
+      aiRefineAllLabel.textContent = 'Dừng AI soạn';
+      aiBatchProgressBox.classList.remove('hidden');
+
+      let doneCount = 0;
+      let errCount = 0;
+
+      for (let i = startIdx; i <= endIdx; i++) {
+        if (aiBatchAbort) break;
+
+        aiBatchProgressText.textContent = `Gemini AI đang viết kịch bản Trang ${i + 1} / ${endIdx + 1} (${doneCount}/${totalToProcess})...`;
+        aiBatchProgressBar.style.width = `${Math.round((doneCount / totalToProcess) * 100)}%`;
+
+        try {
+          const refined = await callGeminiScriptRefiner(i);
+          slides[i].title = refined.title;
+          slides[i].subtitle = refined.subtitle;
+          slides[i].speech = refined.speech;
+          slides[i].source = 'ai';
+          doneCount++;
+
+          if (i === currentIndex) {
+            subtitleDisplay.textContent = slides[i].subtitle;
+            subtitleInput.value = slides[i].subtitle;
+            speechInput.value = slides[i].speech;
+            updateScriptSourceBadge();
+          }
+        } catch (err) {
+          errCount++;
+          if (errCount >= 3) {
+            showToast(`Dừng hàng loạt do lỗi API: ${err.message}`, 'error');
+            break;
+          }
+        }
+      }
+
+      isAiBatchRunning = false;
+      aiBatchAbort = false;
+      aiRefineAllLabel.textContent = 'AI tinh chỉnh toàn bộ';
+      aiBatchProgressBox.classList.add('hidden');
+      geminiAudioCache.clear();
+      buildSlideSelector();
+      await renderCurrentSlide();
+
+      if (doneCount > 0) {
+        showToast(`Gemini AI đã hoàn tất tinh chỉnh kịch bản cho ${doneCount} trang!`, 'success');
+      }
+    }
+
+    // =========================================================================
+    // QUẢN LÝ GIỌNG TRÌNH DUYỆT SONG NGỮ VIỆT & ANH (NỮ / NAM)
+    // =========================================================================
+    function classifyVoiceGender(voiceName) {
+      const n = (voiceName || '').toLowerCase();
+      if (/\b(hoaimy|hoai my|linh|mai|my|lan|huong|ngoc|thao|chi|trang|aria|jenny|ava|emma|michelle|sonia|libby|natasha|zira|samantha|victoria|karen|moira|tessa|fiona|female|nu|nữ)\b/i.test(n)) {
+        return 'female';
+      }
+      if (/\b(namminh|nam minh|an\b|nam\b|minh\b|tuan|hung|guy|andrew|brian|christopher|eric|ryan|william|david|mark|daniel|alex|fred|male)\b/i.test(n)) {
+        return 'male';
+      }
+      if (n.includes('google tiếng việt') || n.includes('google vietnamese') || n.includes('google us english')) {
+        return 'female';
+      }
+      return 'unknown';
+    }
+
+    function scoreVoiceForGender(voice, gender) {
+      const name = (voice.name || '').toLowerCase();
+      const lang = (voice.lang || '').toLowerCase();
+      let score = 0;
+
+      if (lang.startsWith('vi')) score += 1000;
+      else if (name.includes('vietnam') || name.includes('việt')) score += 800;
+      else return -100;
+
+      if (name.includes('online') || name.includes('natural')) score += 300;
+      const detected = classifyVoiceGender(voice.name);
+
+      if (gender === 'female') {
+        if (name.includes('hoaimy') || name.includes('hoai my')) score += 500;
+        else if (name.includes('google tiếng việt') || name.includes('google vietnamese')) score += 350;
+        else if (detected === 'female') score += 250;
+        else if (detected === 'male') score -= 350;
+      } else {
+        if (name.includes('namminh') || name.includes('nam minh')) score += 500;
+        else if (detected === 'male') score += 250;
+        else if (detected === 'female') score -= 350;
+      }
+
+      return score;
+    }
+
+    function scoreEnglishVoiceForGender(voice, gender) {
+      const name = (voice.name || '').toLowerCase();
+      const lang = (voice.lang || '').toLowerCase();
+      let score = 0;
+
+      if (lang === 'en-us') score += 1000;
+      else if (lang === 'en-gb') score += 920;
+      else if (lang.startsWith('en')) score += 850;
+      else return -100;
+
+      if (name.includes('online') || name.includes('natural')) score += 400;
+      if (name.includes('google us english') || name.includes('google uk english')) score += 280;
+
+      const detected = classifyVoiceGender(voice.name);
+      if (gender === 'female') {
+        if (/\b(aria|jenny|ava|emma|samantha)\b/i.test(name)) score += 350;
+        else if (detected === 'female') score += 220;
+        else if (detected === 'male') score -= 320;
+      } else {
+        if (/\b(andrew|guy|brian|daniel|ryan)\b/i.test(name)) score += 350;
+        else if (detected === 'male') score += 220;
+        else if (detected === 'female') score -= 320;
+      }
+
+      return score;
+    }
+
+    function loadBrowserVoices() {
+      if (!('speechSynthesis' in window)) return;
+      const all = window.speechSynthesis.getVoices() || [];
+      if (all.length === 0) return;
+
+      const viVoices = all.filter(v =>
+        (v.lang || '').toLowerCase().startsWith('vi') ||
+        (v.name || '').toLowerCase().includes('vietnam') ||
+        (v.name || '').toLowerCase().includes('việt')
+      );
+
+      const enVoices = all.filter(v =>
+        (v.lang || '').toLowerCase().startsWith('en')
+      );
+
+      availableVoices = viVoices.length > 0 ? viVoices : all.slice(0, 15);
+      availableEnVoices = enVoices.length > 0 ? enVoices : all.slice(0, 15);
+      populateVoiceDropdownAndAutoSelect();
+      populateEnglishVoiceDropdown();
+    }
+
+    function populateEnglishVoiceDropdown() {
+      if (!enVoiceSelect) return;
+      enVoiceSelect.innerHTML = '';
+
+      if (availableEnVoices.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '-1';
+        opt.textContent = 'Default English (en-US)';
+        enVoiceSelect.appendChild(opt);
+        selectedEnVoiceIndex = -1;
+        if (activeEnVoiceName) activeEnVoiceName.textContent = 'Mặc định (en-US)';
+        return;
+      }
+
+      const scored = availableEnVoices
+        .map((v, idx) => ({ v, idx, score: scoreEnglishVoiceForGender(v, preferredGender) }))
+        .sort((a, b) => b.score - a.score);
+
+      scored.forEach(({ v, idx }) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        const g = classifyVoiceGender(v.name);
+        const tag = g === 'female' ? ' [Nữ]' : g === 'male' ? ' [Nam]' : '';
+        opt.textContent = `${v.name} (${v.lang})${tag}`;
+        enVoiceSelect.appendChild(opt);
+      });
+
+      selectedEnVoiceIndex = scored[0].idx;
+      enVoiceSelect.value = String(selectedEnVoiceIndex);
+      if (activeEnVoiceName) {
+        activeEnVoiceName.textContent = availableEnVoices[selectedEnVoiceIndex]?.name || 'Mặc định (en-US)';
+      }
+    }
+
+    function onEnVoiceChange() {
+      selectedEnVoiceIndex = parseInt(enVoiceSelect.value, 10);
+      if (activeEnVoiceName) {
+        activeEnVoiceName.textContent = (selectedEnVoiceIndex >= 0 && availableEnVoices[selectedEnVoiceIndex])
+          ? availableEnVoices[selectedEnVoiceIndex].name
+          : 'Mặc định (en-US)';
+      }
+      if (isPlaying && voiceEngine === 'browser' && getEffectiveSlideLang(currentIndex) === 'en') {
+        speakCurrentSlide(false);
+      }
+    }
+
+    function setScriptLangMode(mode) {
+      scriptLangMode = ['auto', 'vi', 'en'].includes(mode) ? mode : 'auto';
+      const activeCls = 'px-2.5 py-1 rounded-lg transition cursor-pointer bg-white text-sky-700 shadow-sm';
+      const idleCls = 'px-2.5 py-1 rounded-lg transition cursor-pointer text-slate-600 hover:text-slate-900';
+
+      if (langAutoBtn) langAutoBtn.className = scriptLangMode === 'auto' ? activeCls : idleCls;
+      if (langViBtn) langViBtn.className = scriptLangMode === 'vi' ? activeCls : idleCls;
+      if (langEnBtn) langEnBtn.className = scriptLangMode === 'en' ? activeCls : idleCls;
+
+      if (englishVoiceRow) {
+        englishVoiceRow.classList.toggle('hidden', scriptLangMode === 'vi');
+      }
+
+      // Cập nhật lại kịch bản cho các trang tự động khi người dùng đổi chế độ ngôn ngữ
+      if (slides.length > 0 && pdfPageStructuredData.length === slides.length) {
+        for (let i = 0; i < slides.length; i++) {
+          if (slides[i].source === 'auto' || slides[i].source === 'auto-image') {
+            const nextLang = scriptLangMode === 'auto'
+              ? detectSlideLanguage(pdfPageStructuredData[i]?.rawText || '')
+              : scriptLangMode;
+            if (slides[i].lang !== nextLang) {
+              slides[i] = autoGenerateScriptForPage(i + 1, slides.length, pdfPageStructuredData[i], nextLang);
+            }
+          }
+        }
+        geminiAudioCache.clear();
+        buildSlideSelector();
+        renderCurrentSlide();
+      }
+
+      const labelMap = {
+        auto: 'Chế độ Song ngữ: Tự động nhận diện từng trang Việt / Anh!',
+        vi: 'Đã chuyển sang chế độ đọc toàn bộ bằng Tiếng Việt.',
+        en: 'Switched to English narration mode for all slides.'
+      };
+      showToast(labelMap[scriptLangMode], 'info');
+    }
+
+    async function toggleCurrentSlideLanguage() {
+      if (slides.length === 0 || !slides[currentIndex]) return;
+      const currLang = getEffectiveSlideLang(currentIndex);
+      const nextLang = currLang === 'en' ? 'vi' : 'en';
+
+      if (scriptLangMode !== 'auto') {
+        scriptLangMode = 'auto';
+        const activeCls = 'px-2.5 py-1 rounded-lg transition cursor-pointer bg-white text-sky-700 shadow-sm';
+        const idleCls = 'px-2.5 py-1 rounded-lg transition cursor-pointer text-slate-600 hover:text-slate-900';
+        if (langAutoBtn) langAutoBtn.className = activeCls;
+        if (langViBtn) langViBtn.className = idleCls;
+        if (langEnBtn) langEnBtn.className = idleCls;
+        if (englishVoiceRow) englishVoiceRow.classList.remove('hidden');
+      }
+
+      if (pdfPageStructuredData[currentIndex] && (slides[currentIndex].source === 'auto' || slides[currentIndex].source === 'auto-image')) {
+        slides[currentIndex] = autoGenerateScriptForPage(
+          currentIndex + 1,
+          slides.length,
+          pdfPageStructuredData[currentIndex],
+          nextLang
+        );
+      } else {
+        slides[currentIndex].lang = nextLang;
+        slides[currentIndex].speech = nextLang === 'en'
+          ? slides[currentIndex].subtitle
+          : buildVietnamesePhoneticSpeech(slides[currentIndex].subtitle);
+      }
+
+      geminiAudioCache.clear();
+      buildSlideSelector();
+      await renderCurrentSlide();
+      showToast(
+        nextLang === 'en'
+          ? `Trang ${currentIndex + 1} đã chuyển sang giọng đọc Tiếng Anh (English).`
+          : `Trang ${currentIndex + 1} đã chuyển sang giọng đọc Tiếng Việt.`,
+        'info'
+      );
+    }
+
+    function populateVoiceDropdownAndAutoSelect() {
+      voiceSelect.innerHTML = '';
+      if (availableVoices.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '-1';
+        opt.textContent = 'Mặc định trình duyệt (vi-VN)';
+        voiceSelect.appendChild(opt);
+        selectedVoiceIndex = -1;
+        updateVoiceIndicatorUI(false);
+        return;
+      }
+
+      const scored = availableVoices
+        .map((v, idx) => ({ v, idx, score: scoreVoiceForGender(v, preferredGender) }))
+        .sort((a, b) => b.score - a.score);
+
+      scored.forEach(({ v, idx }) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        const g = classifyVoiceGender(v.name);
+        const tag = g === 'female' ? ' [Nữ]' : g === 'male' ? ' [Nam]' : '';
+        opt.textContent = `${v.name}${tag}`;
+        voiceSelect.appendChild(opt);
+      });
+
+      selectedVoiceIndex = scored[0].idx;
+      voiceSelect.value = String(selectedVoiceIndex);
+      updateVoiceIndicatorUI(true);
+    }
+
+    function setVoiceGenderMode(gender) {
+      preferredGender = gender === 'male' ? 'male' : 'female';
+      if (preferredGender === 'female') {
+        genderFemaleBtn.className = 'px-2.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer bg-white text-pink-700 shadow-sm';
+        genderMaleBtn.className = 'px-2.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer text-slate-600 hover:text-slate-900';
+        testBrowserVoiceLabel.textContent = 'Nghe thử VI';
+        speechRate = 0.90;
+        speechPitch = 1.06;
+      } else {
+        genderMaleBtn.className = 'px-2.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer bg-white text-sky-700 shadow-sm';
+        genderFemaleBtn.className = 'px-2.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer text-slate-600 hover:text-slate-900';
+        testBrowserVoiceLabel.textContent = 'Nghe thử VI';
+        speechRate = 0.92;
+        speechPitch = 0.94;
+      }
+
+      speedSlider.value = String(speechRate);
+      speedValue.textContent = `${speechRate.toFixed(2)}x`;
+      pitchSlider.value = String(speechPitch);
+      pitchValue.textContent = speechPitch.toFixed(2);
+
+      populateVoiceDropdownAndAutoSelect();
+      populateEnglishVoiceDropdown();
+      if (isPlaying && voiceEngine === 'browser') speakCurrentSlide(false);
+    }
+
+    function updateVoiceIndicatorUI(autoSoften = false) {
+      const voice = selectedVoiceIndex >= 0 ? availableVoices[selectedVoiceIndex] : null;
+      if (!voice) {
+        activeVoiceName.textContent = 'Mặc định trình duyệt (vi-VN)';
+        voiceGenderBadge.textContent = preferredGender === 'male' ? '[Giọng Nam]' : '[Giọng Nữ]';
+        maleVoiceNotice.classList.add('hidden');
+        return;
+      }
+
+      activeVoiceName.textContent = voice.name;
+      const g = classifyVoiceGender(voice.name);
+      const isNatural = /online|natural|google/i.test(voice.name);
+
+      if (g === 'male') {
+        voiceGenderBadge.textContent = '[Giọng Nam]';
+        voiceGenderBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-700 border border-sky-200 shrink-0';
+      } else {
+        voiceGenderBadge.textContent = '[Giọng Nữ]';
+        voiceGenderBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-pink-100 text-pink-700 border border-pink-200 shrink-0';
+      }
+
+      if (preferredGender === 'female' && g === 'male') {
+        maleVoiceNotice.classList.remove('hidden');
+        maleVoiceNoticeText.innerHTML = 'Trình duyệt hiện chỉ có giọng nam hệ thống (<strong>' + voice.name + '</strong>). Hệ thống đã tự nâng nhẹ cao độ (1.16) để nghe thanh hơn — khuyên mở bằng <strong>Microsoft Edge</strong> để có giọng nữ <strong>HoaiMy Online (Natural)</strong>.';
+        if (autoSoften) {
+          speechPitch = 1.16;
+          pitchSlider.value = '1.16';
+          pitchValue.textContent = '1.16';
+        }
+      } else if (!isNatural) {
+        maleVoiceNotice.classList.remove('hidden');
+        maleVoiceNoticeText.innerHTML = 'Bạn đang dùng giọng offline của hệ điều hành (có thể hơi khô). Khuyên mở bằng <strong>Microsoft Edge</strong> (giọng <strong>HoaiMy / NamMinh Online</strong>) hoặc chuyển sang tab <strong>Gemini 3.8 TTS</strong>.';
+      } else {
+        maleVoiceNotice.classList.add('hidden');
+      }
+    }
+
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.onvoiceschanged = loadBrowserVoices;
+    }
+
+    // =========================================================================
+    // BỘ MÁY GEMINI 3.8 TTS (GIỌNG STUDIO FREE TIER & NHÂN BẢN GIỌNG PAID TIER)
+    // =========================================================================
+    function setVoiceEngine(engine) {
+      voiceEngine = engine === 'gemini38' ? 'gemini38' : 'browser';
+      stopSpeechAndTimers();
+      isPlaying = false;
+      updatePlayUI();
+
+      if (voiceEngine === 'gemini38') {
+        engineGeminiBtn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer bg-white text-violet-700 shadow-sm';
+        engineBrowserBtn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer text-slate-600 hover:text-slate-900';
+        browserVoiceControls.classList.add('hidden');
+        geminiVoicePanel.classList.remove('hidden');
+        engineStatusPill.textContent = geminiVoiceMode === 'clone' ? 'Gemini 3.8 • Nhân bản giọng' : 'Gemini 3.8 • Giọng Studio';
+      } else {
+        engineBrowserBtn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer bg-white text-sky-700 shadow-sm';
+        engineGeminiBtn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer text-slate-600 hover:text-slate-900';
+        geminiVoicePanel.classList.add('hidden');
+        browserVoiceControls.classList.remove('hidden');
+        engineStatusPill.textContent = 'Đang dùng Web Speech API';
+      }
+    }
+
+    function setGeminiVoiceMode(mode) {
+      geminiVoiceMode = mode === 'clone' ? 'clone' : 'studio';
+      geminiTierBanner.classList.add('hidden');
+      if (geminiQuotaBanner) geminiQuotaBanner.classList.add('hidden');
+      geminiAudioCache.clear();
+
+      if (geminiVoiceMode === 'studio') {
+        geminiModeStudioBtn.className = 'px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer bg-violet-600 text-white shadow-sm';
+        geminiModeCloneBtn.className = 'px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer text-slate-600 hover:text-violet-700';
+        geminiStudioVoiceBox.classList.remove('hidden');
+        geminiCloneVoiceIdBox.classList.add('hidden');
+        geminiCloneUploadArea.classList.add('hidden');
+        createCloneVoiceBtn.classList.add('hidden');
+        testGeminiVoiceLabel.textContent = 'Nghe thử giọng Studio';
+        geminiCloneStatus.innerHTML = 'Sẵn sàng dùng <strong>Giọng Studio Gemini 3.8</strong> (miễn phí trên Free Tier). Chọn giọng và bấm Nghe thử.';
+      } else {
+        geminiModeCloneBtn.className = 'px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer bg-violet-600 text-white shadow-sm';
+        geminiModeStudioBtn.className = 'px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer text-slate-600 hover:text-violet-700';
+        geminiStudioVoiceBox.classList.add('hidden');
+        geminiCloneVoiceIdBox.classList.remove('hidden');
+        geminiCloneUploadArea.classList.remove('hidden');
+        createCloneVoiceBtn.classList.remove('hidden');
+        testGeminiVoiceLabel.textContent = 'Nghe thử giọng nhân bản';
+        geminiCloneStatus.innerHTML = 'Chế độ <strong>Nhân bản giọng mẫu</strong> yêu cầu API Key Paid Tier 1+ (hoặc dán sẵn Voice ID đã tạo trên AI Studio).';
+      }
+
+      if (voiceEngine === 'gemini38') {
+        engineStatusPill.textContent = geminiVoiceMode === 'clone' ? 'Gemini 3.8 • Nhân bản giọng' : 'Gemini 3.8 • Giọng Studio';
+      }
+      saveGeminiConfig();
+    }
+
+    function loadGeminiConfig() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('hris_gemini38_cfg') || '{}');
+        if (saved.apiKey) geminiApiKeyInput.value = saved.apiKey;
+        if (saved.model) geminiModelSelect.value = saved.model;
+        if (saved.studioVoice) geminiStudioVoiceSelect.value = saved.studioVoice;
+        if (saved.voiceId) geminiVoiceIdInput.value = saved.voiceId;
+        if (saved.style) geminiStyleInput.value = saved.style;
+        if (saved.mode === 'clone') setGeminiVoiceMode('clone');
+      } catch (e) {
+        // Bỏ qua nếu localStorage bị chặn
+      }
+    }
+
+    function saveGeminiConfig() {
+      geminiAudioCache.clear();
+      try {
+        localStorage.setItem('hris_gemini38_cfg', JSON.stringify({
+          apiKey: geminiApiKeyInput.value.trim(),
+          model: geminiModelSelect.value,
+          studioVoice: geminiStudioVoiceSelect.value,
+          voiceId: geminiVoiceIdInput.value.trim(),
+          style: geminiStyleInput.value.trim(),
+          mode: geminiVoiceMode
+        }));
+      } catch (e) {
+        // Bỏ qua nếu localStorage bị chặn
+      }
+    }
+
+    // Chuyển đổi bất kỳ file audio/ghi âm nào sang WAV 24kHz mono 16-bit base64 chuẩn Gemini Voice Replication
+    async function convertBlobToWav24kMonoBase64(blob) {
+      const arrayBuffer = await blob.arrayBuffer();
+      const tempCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const decoded = await tempCtx.decodeAudioData(arrayBuffer);
+      tempCtx.close();
+
+      const targetRate = 24000;
+      const frameCount = Math.ceil(decoded.duration * targetRate);
+      const offlineCtx = new OfflineAudioContext(1, frameCount, targetRate);
+      const source = offlineCtx.createBufferSource();
+      source.buffer = decoded;
+      source.connect(offlineCtx.destination);
+      source.start(0);
+
+      const rendered = await offlineCtx.startRendering();
+      const pcm = rendered.getChannelData(0);
+      const wavBuffer = new ArrayBuffer(44 + pcm.length * 2);
+      const view = new DataView(wavBuffer);
+
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + pcm.length * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, targetRate, true);
+      view.setUint32(28, targetRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, pcm.length * 2, true);
+
+      let offset = 44;
+      for (let i = 0; i < pcm.length; i++, offset += 2) {
+        const s = Math.max(-1, Math.min(1, pcm[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      }
+
+      const bytes = new Uint8Array(wavBuffer);
+      let binary = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+      }
+      return { base64: btoa(binary), duration: decoded.duration };
+    }
+
+    async function handleCloneAudioFile(event, target) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const badge = target === 'source' ? sourceAudioBadge : consentAudioBadge;
+      badge.textContent = 'Đang chuẩn hóa WAV...';
+      badge.className = 'text-[11px] font-semibold text-amber-600';
+
+      try {
+        const { base64, duration } = await convertBlobToWav24kMonoBase64(file);
+        if (target === 'source') cloneSourceWavB64 = base64;
+        else cloneConsentWavB64 = base64;
+
+        badge.textContent = `Sẵn sàng (${duration.toFixed(1)}s WAV 24kHz)`;
+        badge.className = 'text-[11px] font-bold text-emerald-700';
+        showToast(`Đã chuẩn hóa ${target === 'source' ? 'giọng mẫu' : 'file xác nhận'} sang WAV 24kHz mono!`, 'success');
+      } catch (err) {
+        badge.textContent = 'Lỗi đọc file';
+        badge.className = 'text-[11px] font-semibold text-rose-600';
+        showToast(`Không thể giải mã file âm thanh: ${err.message}`, 'error');
+      }
+    }
+
+    async function toggleMicRecording(target) {
+      const btn = target === 'source' ? recSourceBtn : recConsentBtn;
+      const badge = target === 'source' ? sourceAudioBadge : consentAudioBadge;
+
+      if (micRecorder && micRecorder.state === 'recording') {
+        micRecorder.stop();
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('Trình duyệt không hỗ trợ ghi âm từ micro.', 'error');
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        micChunks = [];
+        micRecorderTarget = target;
+        micRecorder = new MediaRecorder(stream);
+
+        micRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) micChunks.push(e.data);
+        };
+
+        micRecorder.onstop = async () => {
+          stream.getTracks().forEach(t => t.stop());
+          btn.innerHTML = `<i data-lucide="mic" class="w-3.5 h-3.5"></i><span>${target === 'source' ? 'Ghi âm trực tiếp' : 'Ghi âm xác nhận'}</span>`;
+          btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-xs font-semibold transition cursor-pointer';
+          if (window.lucide) lucide.createIcons();
+
+          const blob = new Blob(micChunks, { type: micRecorder.mimeType || 'audio/webm' });
+          badge.textContent = 'Đang chuyển WAV 24kHz...';
+          try {
+            const { base64, duration } = await convertBlobToWav24kMonoBase64(blob);
+            if (micRecorderTarget === 'source') cloneSourceWavB64 = base64;
+            else cloneConsentWavB64 = base64;
+            badge.textContent = `Đã ghi (${duration.toFixed(1)}s WAV 24kHz)`;
+            badge.className = 'text-[11px] font-bold text-emerald-700';
+            showToast('Ghi âm & chuẩn hóa WAV thành công!', 'success');
+          } catch (err) {
+            badge.textContent = 'Lỗi chuyển WAV';
+            showToast(`Lỗi xử lý bản ghi âm: ${err.message}`, 'error');
+          }
+        };
+
+        micRecorder.start();
+        btn.innerHTML = '<i data-lucide="square" class="w-3.5 h-3.5 fill-white"></i><span>Dừng ghi âm</span>';
+        btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition cursor-pointer animate-pulse';
+        badge.textContent = 'Đang ghi âm...';
+        badge.className = 'text-[11px] font-bold text-rose-600';
+        if (window.lucide) lucide.createIcons();
+      } catch (err) {
+        showToast('Không thể mở micro. Vui lòng cấp quyền micro cho trình duyệt.', 'error');
+      }
+    }
+
+    async function createReplicatedVoice() {
+      const apiKey = geminiApiKeyInput.value.trim();
+      if (!apiKey) {
+        showToast('Vui lòng nhập Gemini API Key trước khi nhân bản giọng.', 'error');
+        return;
+      }
+      if (!cloneSourceWavB64 || !cloneConsentWavB64) {
+        showToast('Cần đủ cả 2 file: Giọng mẫu (10–30s) và File xác nhận đồng ý.', 'error');
+        return;
+      }
+
+      createCloneVoiceBtn.disabled = true;
+      geminiTierBanner.classList.add('hidden');
+      geminiCloneStatus.textContent = 'Đang gửi dữ liệu lên Gemini Voices API để nhân bản giọng...';
+
+      try {
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/voices', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+          },
+          body: JSON.stringify({
+            store: true,
+            voice: {
+              model: geminiModelSelect.value || 'gemini-3.8-flash-tts',
+              type: 'replicated',
+              display_name: 'PDF Studio Custom Narrator',
+              replicated: {
+                source_audio: { mime_type: 'audio/wav', data: cloneSourceWavB64 },
+                consent_audio: { mime_type: 'audio/wav', data: cloneConsentWavB64 }
+              }
+            }
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          const msg = data?.error?.message || `HTTP ${res.status}`;
+          if (/paid|tier|quota/i.test(msg)) {
+            geminiTierBanner.classList.remove('hidden');
+            geminiCloneStatus.textContent = 'API Key hiện ở Free Tier. Hãy chuyển sang Giọng Studio miễn phí hoặc nâng cấp Paid Tier 1+.';
+          } else {
+            geminiCloneStatus.textContent = `Lỗi nhân bản giọng: ${msg}`;
+          }
+          showToast(msg, 'error');
+          return;
+        }
+
+        const voiceId = data.id || data.key || data.voice?.id || '';
+        if (!voiceId) throw new Error('Không nhận được Voice ID từ máy chủ.');
+
+        geminiVoiceIdInput.value = voiceId;
+        saveGeminiConfig();
+        geminiCloneStatus.innerHTML = `Nhân bản giọng thành công! Voice ID: <strong class="font-mono text-violet-700">${voiceId}</strong>`;
+        showToast('Đã tạo giọng nhân bản thành công! Bấm Nghe thử hoặc Phát video ngay.', 'success');
+      } catch (err) {
+        geminiCloneStatus.textContent = `Lỗi kết nối: ${err.message}`;
+        showToast(`Lỗi nhân bản giọng: ${err.message}`, 'error');
+      } finally {
+        createCloneVoiceBtn.disabled = false;
+      }
+    }
+
+    function ensureGeminiAudioElement() {
+      if (!geminiAudioEl) {
+        geminiAudioEl = new Audio();
+        geminiAudioEl.crossOrigin = 'anonymous';
+      }
+      return geminiAudioEl;
+    }
+
+    function extractAudioFromGeminiInteraction(data) {
+      if (data?.output_audio?.data) {
+        return {
+          data: data.output_audio.data,
+          mimeType: data.output_audio.mime_type || 'audio/wav'
+        };
+      }
+      if (Array.isArray(data?.steps)) {
+        for (let i = data.steps.length - 1; i >= 0; i--) {
+          const step = data.steps[i];
+          if (step?.type === 'model_output' && Array.isArray(step.content)) {
+            for (let j = step.content.length - 1; j >= 0; j--) {
+              const c = step.content[j];
+              if (c?.type === 'audio' && c?.data) {
+                return { data: c.data, mimeType: c.mime_type || 'audio/wav' };
+              }
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    // Chuyển đổi raw signed PCM 16-bit (audio/L16) từ gemini-2.5-flash-preview-tts sang file WAV phát trực tiếp
+    function pcm16Base64ToWavBlob(base64Pcm, sampleRate = 24000) {
+      const binStr = atob(base64Pcm);
+      const pcmBytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) pcmBytes[i] = binStr.charCodeAt(i);
+
+      const wavBuffer = new ArrayBuffer(44 + pcmBytes.length);
+      const view = new DataView(wavBuffer);
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + pcmBytes.length, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, pcmBytes.length, true);
+
+      new Uint8Array(wavBuffer, 44).set(pcmBytes);
+      return new Blob([wavBuffer], { type: 'audio/wav' });
+    }
+
+    // Gọi Gemini 3.8 TTS qua Interactions API (v1beta/interactions)
+    async function requestGemini38Interactions(apiKey, model, text, activeVoice, style) {
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify({
+          model,
+          input: [{
+            type: 'user_input',
+            content: [{
+              type: 'text',
+              text,
+              annotations: [{
+                type: 'speech_metadata',
+                style
+              }]
+            }]
+          }],
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [{ voice: activeVoice }]
+          }
+        })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error(data?.error?.message || `HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+
+      const audioBlock = extractAudioFromGeminiInteraction(data);
+      if (!audioBlock) {
+        throw new Error('Phản hồi từ Gemini 3.8 không chứa dữ liệu âm thanh.');
+      }
+
+      const binStr = atob(audioBlock.data);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+      return new Blob([bytes], { type: audioBlock.mimeType || 'audio/wav' });
+    }
+
+    // Gọi Gemini 2.5 Flash TTS qua GenerateContent API (Dự phòng Free Tier có hạn mức riêng)
+    async function requestGemini25GenerateContent(apiKey, text, activeVoice, style, lang) {
+      const promptPrefix = lang === 'en'
+        ? `Read aloud in a warm, clear, gentle voice (${style}):\n`
+        : `Đọc truyền cảm, nhẹ nhàng, rõ ràng theo phong cách (${style}):\n`;
+
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: `${promptPrefix}${text}` }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: activeVoice }
+              }
+            }
+          }
+        })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error(data?.error?.message || `HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+
+      const part = data?.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
+      const inline = part?.inlineData;
+      if (!inline?.data) {
+        throw new Error('Phản hồi từ Gemini 2.5 TTS không chứa dữ liệu âm thanh.');
+      }
+
+      const mime = (inline.mimeType || 'audio/L16;rate=24000').toLowerCase();
+      if (mime.includes('wav') || mime.includes('mpeg') || mime.includes('ogg')) {
+        const binStr = atob(inline.data);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        return new Blob([bytes], { type: inline.mimeType });
+      }
+
+      const rateMatch = mime.match(/rate=(\d+)/);
+      const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+      return pcm16Base64ToWavBlob(inline.data, sampleRate);
+    }
+
+    function parseRetryDelayMs(errMsg) {
+      const m = (errMsg || '').match(/retry\s+in\s+([\d.]+)\s*s/i);
+      if (m) {
+        const sec = Math.ceil(parseFloat(m[1]));
+        return Math.min(18000, Math.max(3000, sec * 1000));
+      }
+      return 5000;
+    }
+
+    function switchGeminiModelAndRetry(modelName) {
+      if (geminiModelSelect) {
+        geminiModelSelect.value = modelName;
+        saveGeminiConfig();
+      }
+      if (geminiQuotaBanner) geminiQuotaBanner.classList.add('hidden');
+      geminiCloneStatus.textContent = `Đã chuyển sang mô hình ${modelName}. Đang sẵn sàng đọc lại!`;
+      showToast(`Đã đổi sang ${modelName}. Bạn có thể bấm Nghe thử hoặc Phát ngay!`, 'success');
+    }
+
+    async function synthesizeWithGemini38(text, cacheKey, lang = 'vi') {
+      const apiKey = geminiApiKeyInput.value.trim();
+      if (!apiKey) {
+        throw new Error('Vui lòng nhập Gemini API Key từ Google AI Studio.');
+      }
+
+      const activeVoice = geminiVoiceMode === 'clone'
+        ? geminiVoiceIdInput.value.trim()
+        : geminiStudioVoiceSelect.value;
+
+      if (!activeVoice) {
+        throw new Error('Vui lòng nhập Voice ID đã nhân bản hoặc chuyển sang Giọng Studio.');
+      }
+
+      geminiTierBanner.classList.add('hidden');
+      if (geminiQuotaBanner) geminiQuotaBanner.classList.add('hidden');
+
+      const primaryModel = geminiModelSelect.value || 'gemini-3.8-flash-lite-tts';
+      let style = geminiStyleInput.value.trim() || 'warm, gentle, clear corporate training narrator, natural pacing';
+      if (lang === 'en' && /vietnamese/i.test(style)) {
+        style = style.replace(/vietnamese/gi, 'natural English');
+      }
+      const fullKey = `${cacheKey}|${lang}|${primaryModel}|${activeVoice}|${style}|${text}`;
+
+      if (geminiAudioCache.has(fullKey)) {
+        return geminiAudioCache.get(fullKey);
+      }
+
+      // Giữ nhịp nghỉ tối thiểu 2.2s giữa các lượt gọi mới để tránh chạm giới hạn RPM của Free Tier
+      const elapsedSinceLast = Date.now() - lastGeminiTtsCallTs;
+      if (lastGeminiTtsCallTs > 0 && elapsedSinceLast < 2200) {
+        await new Promise(r => setTimeout(r, 2200 - elapsedSinceLast));
+      }
+
+      // Xây dựng chuỗi mô hình tự động dự phòng cho chế độ Giọng Studio miễn phí
+      const candidateModels = geminiVoiceMode === 'clone'
+        ? [primaryModel === 'gemini-2.5-flash-preview-tts' ? 'gemini-3.8-flash-lite-tts' : primaryModel]
+        : Array.from(new Set([
+            primaryModel,
+            'gemini-3.8-flash-lite-tts',
+            'gemini-2.5-flash-preview-tts',
+            'gemini-3.8-flash-tts'
+          ]));
+
+      let lastErr = null;
+
+      for (let mIdx = 0; mIdx < candidateModels.length; mIdx++) {
+        const modelToTry = candidateModels[mIdx];
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            lastGeminiTtsCallTs = Date.now();
+            const blob = modelToTry === 'gemini-2.5-flash-preview-tts'
+              ? await requestGemini25GenerateContent(apiKey, text, activeVoice, style, lang)
+              : await requestGemini38Interactions(apiKey, modelToTry, text, activeVoice, style);
+
+            const objectUrl = URL.createObjectURL(blob);
+            geminiAudioCache.set(fullKey, objectUrl);
+
+            if (modelToTry !== primaryModel) {
+              geminiCloneStatus.innerHTML = `Mô hình chính tạm bận Free Tier — đã tự động chuyển mượt sang <strong>${modelToTry}</strong>!`;
+            }
+            return objectUrl;
+          } catch (err) {
+            lastErr = err;
+            const msg = err?.message || '';
+            const isQuotaOrRate = err.status === 429 || /quota|resource_exhausted|rate.?limit/i.test(msg);
+            const isHardZeroLimit = /limit:\s*0\b/i.test(msg);
+            const isPaidOnlyError = /requires\s+paid|paid\s+quota\s+tier|billing\s+account/i.test(msg);
+
+            // Nếu là lỗi đòi Paid Tier ở chế độ Clone -> dừng ngay và hiện đúng banner Paid Tier
+            if (isPaidOnlyError && geminiVoiceMode === 'clone') {
+              geminiTierBanner.classList.remove('hidden');
+              throw err;
+            }
+
+            // Nếu chạm RPM tạm thời (không phải limit: 0) ở lần thử 1 -> tự đợi và thử lại 1 lần
+            if (isQuotaOrRate && !isHardZeroLimit && attempt === 0) {
+              const waitMs = parseRetryDelayMs(msg);
+              const waitSec = Math.ceil(waitMs / 1000);
+              playbackStatus.textContent = `Free Tier tạm giới hạn RPM, tự thử lại sau ${waitSec}s...`;
+              geminiCloneStatus.textContent = `Đang chờ ${waitSec}s theo giới hạn tốc độ Free Tier của ${modelToTry}...`;
+              await new Promise(r => setTimeout(r, waitMs));
+              continue;
+            }
+
+            // Nếu mô hình hiện tại hết quota / không hỗ trợ Free Tier -> tự chuyển sang mô hình dự phòng kế tiếp
+            if (mIdx < candidateModels.length - 1 && (isQuotaOrRate || isPaidOnlyError || err.status === 404 || err.status === 403 || err.status === 400)) {
+              const nextModel = candidateModels[mIdx + 1];
+              playbackStatus.textContent = `Đang tự chuyển sang ${nextModel}...`;
+              geminiCloneStatus.textContent = `${modelToTry} tạm hết hạn mức Free — đang tự thử ${nextModel}...`;
+              break;
+            }
+
+            // Đã thử hết chuỗi dự phòng
+            if (isQuotaOrRate || isPaidOnlyError) {
+              if (geminiVoiceMode === 'clone') {
+                geminiTierBanner.classList.remove('hidden');
+              } else if (geminiQuotaBanner) {
+                geminiQuotaBanner.classList.remove('hidden');
+                if (geminiQuotaDetail) {
+                  geminiQuotaDetail.textContent = `Chi tiết từ Google AI Studio: ${msg.slice(0, 220)}. Bạn có thể đợi 1 phút, chuyển mô hình dự phòng hoặc dùng Giọng Trình Duyệt (Hoài My / Nam Minh) không giới hạn lượt đọc.`;
+                }
+              }
+            }
+            throw err;
+          }
+        }
+      }
+
+      throw lastErr || new Error('Không thể tổng hợp giọng nói từ Gemini TTS.');
+    }
+
+    async function testGeminiVoice() {
+      stopSpeechAndTimers();
+      isPlaying = false;
+      updatePlayUI();
+
+      const lang = scriptLangMode === 'en' ? 'en' : 'vi';
+      const sample = lang === 'en'
+        ? 'Hello everyone. Welcome to this automated English training narration powered by Gemini 3.8 Studio.'
+        : 'Xin chào anh chị và các bạn. Welcome to PDF to Video Studio, giọng đọc song ngữ tự nhiên từ Gemini 3.8.';
+      geminiCloneStatus.textContent = 'Đang tổng hợp giọng đọc thử từ Gemini 3.8 TTS...';
+      playbackStatus.textContent = 'Đang tạo giọng thử...';
+
+      try {
+        const url = await synthesizeWithGemini38(sample, 'sample_test', lang);
+        const audio = ensureGeminiAudioElement();
+        audio.src = url;
+        audio.onended = () => {
+          playbackStatus.textContent = 'Sẵn sàng';
+          geminiCloneStatus.textContent = 'Đã phát thử giọng Gemini 3.8 TTS thành công!';
+        };
+        playbackStatus.textContent = 'Đang phát giọng thử...';
+        await audio.play();
+      } catch (err) {
+        playbackStatus.textContent = 'Sẵn sàng';
+        geminiCloneStatus.textContent = `Lỗi: ${err.message}`;
+        showToast(`Không thể phát thử Gemini 3.8: ${err.message}`, 'error');
+      }
+    }
+
+    // =========================================================================
+    // QUẢN LÝ PHẠM VI TRANG, THÔNG BÁO TOAST & DANH SÁCH SLIDE
+    // =========================================================================
+    function getRangeBounds() {
+      const total = slides.length;
+      if (total === 0) return { startIdx: 0, endIdx: 0 };
+      const s = Math.max(1, Math.min(total, parseInt(rangeStart, 10) || 1));
+      const e = Math.max(s, Math.min(total, parseInt(rangeEnd, 10) || total));
+      return { startIdx: s - 1, endIdx: e - 1 };
+    }
+
+    function syncRangeInputsWithTotal() {
+      const total = slides.length;
+      if (total === 0) {
+        rangeStartInput.disabled = true;
+        rangeEndInput.disabled = true;
+        rangeStartInput.value = '';
+        rangeEndInput.value = '';
+        updateExportRangeSummary();
+        return;
+      }
+
+      rangeStartInput.disabled = false;
+      rangeEndInput.disabled = false;
+      rangeStartInput.min = '1';
+      rangeStartInput.max = String(total);
+      rangeEndInput.min = '1';
+      rangeEndInput.max = String(total);
+
+      rangeStart = Math.max(1, Math.min(total, rangeStart));
+      rangeEnd = Math.max(rangeStart, Math.min(total, rangeEnd));
+
+      rangeStartInput.value = String(rangeStart);
+      rangeEndInput.value = String(rangeEnd);
+      updateExportRangeSummary();
+    }
+
+    function onRangeInputChange() {
+      const total = slides.length;
+      if (total === 0) return;
+      let s = parseInt(rangeStartInput.value, 10) || 1;
+      let e = parseInt(rangeEndInput.value, 10) || total;
+      s = Math.max(1, Math.min(total, s));
+      e = Math.max(s, Math.min(total, e));
+      rangeStart = s;
+      rangeEnd = e;
+      rangeStartInput.value = String(rangeStart);
+      rangeEndInput.value = String(rangeEnd);
+      updateExportRangeSummary();
+      renderProgressBar();
+
+      if (currentIndex < rangeStart - 1 || currentIndex > rangeEnd - 1) {
+        goToSlide(rangeStart - 1);
+      }
+    }
+
+    function resetPageRange() {
+      if (slides.length === 0) {
+        showToast('Vui lòng tải file PDF lên trước.', 'info');
+        return;
+      }
+      rangeStart = 1;
+      rangeEnd = slides.length;
+      syncRangeInputsWithTotal();
+      renderProgressBar();
+      showToast(`Đã chọn toàn bộ ${slides.length} trang (Trang 1 – ${slides.length}).`, 'info');
+    }
+
+    function updateExportRangeSummary() {
+      if (!exportRangeSummary) return;
+      if (slides.length === 0) {
+        exportRangeSummary.textContent = 'Chưa có file PDF nào được tải lên';
+        return;
+      }
+      const { startIdx, endIdx } = getRangeBounds();
+      const count = endIdx - startIdx + 1;
+      exportRangeSummary.textContent = `Phạm vi hiện tại: Trang ${startIdx + 1} đến Trang ${endIdx + 1} (${count} trang)`;
+    }
+
+    function showToast(message, type = 'info') {
+      const toastBox = document.getElementById('toastBox');
+      const toastIcon = document.getElementById('toastIcon');
+      const toastMsg = document.getElementById('toastMsg');
+      if (!toastBox || !toastMsg) return;
+
+      toastMsg.textContent = message;
+      if (toastIcon) {
+        if (type === 'error') {
+          toastIcon.setAttribute('data-lucide', 'alert-circle');
+          toastIcon.className = 'w-4 h-4 text-rose-400 shrink-0';
+        } else if (type === 'success') {
+          toastIcon.setAttribute('data-lucide', 'check-circle-2');
+          toastIcon.className = 'w-4 h-4 text-emerald-400 shrink-0';
+        } else {
+          toastIcon.setAttribute('data-lucide', 'info');
+          toastIcon.className = 'w-4 h-4 text-sky-400 shrink-0';
+        }
+      }
+
+      toastBox.classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastBox.classList.add('hidden');
+      }, 4200);
+    }
+
+    function buildSlideSelector() {
+      const total = slides.length;
+      slideSelector.innerHTML = '';
+      if (total === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'Chưa có file PDF';
+        slideSelector.appendChild(opt);
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < total; i++) {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        const num = String(i + 1).padStart(2, '0');
+        const title = slides[i]?.title || `Trang ${num}`;
+        opt.textContent = `Trang ${num}: ${title}`;
+        frag.appendChild(opt);
+      }
+      slideSelector.appendChild(frag);
+      slideSelector.value = String(currentIndex);
+    }
+
+    function buildProgressChips() {
+      const total = slides.length;
+      slideProgressBar.innerHTML = '';
+      if (total === 0) return;
+
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < total; i++) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.slideIdx = String(i);
+        btn.textContent = String(i + 1).padStart(2, '0');
+        btn.title = `Trang ${i + 1}: ${slides[i]?.title || ''}`;
+        btn.onclick = () => goToSlide(i);
+        btn.className = 'shrink-0 px-2 py-0.5 rounded-md text-[11px] font-bold transition cursor-pointer';
+        frag.appendChild(btn);
+      }
+      slideProgressBar.appendChild(frag);
+    }
+
+    function updateScriptSourceBadge() {
+      if (slides.length === 0) {
+        scriptSourceBadge.textContent = 'Chờ tải file PDF';
+        scriptSourceBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-medium text-[11px]';
+        return;
+      }
+
+      const src = slides[currentIndex]?.source || 'auto';
+      if (src === 'ai') {
+        scriptSourceBadge.textContent = 'Kịch bản Gemini AI';
+        scriptSourceBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 font-semibold text-[11px]';
+      } else if (src === 'auto-image') {
+        scriptSourceBadge.textContent = 'Trang ảnh (Tự động)';
+        scriptSourceBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold text-[11px]';
+      } else {
+        scriptSourceBadge.textContent = 'Tự động phân tích từ PDF';
+        scriptSourceBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold text-[11px]';
+      }
+    }
+
+    function renderProgressBar() {
+      const total = slides.length;
+      if (total === 0) {
+        pageCounterBadge.textContent = 'Trang 00 / 00';
+        pageCounterBadge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold';
+        linearProgressFill.style.width = '0%';
+        slideProgressBar.innerHTML = '';
+        return;
+      }
+
+      const { startIdx, endIdx } = getRangeBounds();
+      const numStr = String(currentIndex + 1).padStart(2, '0');
+      const totalStr = String(total).padStart(2, '0');
+
+      pageCounterBadge.textContent = `Trang ${numStr} / ${totalStr}`;
+      pageCounterBadge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 font-bold';
+      linearProgressFill.style.width = `${Math.round(((currentIndex + 1) / Math.max(1, total)) * 100)}%`;
+
+      if (slideProgressBar.children.length !== total) {
+        buildProgressChips();
+      }
+
+      for (let i = 0; i < slideProgressBar.children.length; i++) {
+        const btn = slideProgressBar.children[i];
+        const isCurrent = i === currentIndex;
+        const inRange = i >= startIdx && i <= endIdx;
+        const isPassed = i < currentIndex && inRange;
+
+        if (isCurrent) {
+          btn.className = 'shrink-0 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-sky-600 text-white shadow-sm transition cursor-pointer';
+          btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        } else if (isPassed) {
+          btn.className = 'shrink-0 px-2 py-0.5 rounded-md text-[11px] font-bold bg-sky-100 text-sky-800 hover:bg-sky-200 transition cursor-pointer';
+        } else if (inRange) {
+          btn.className = 'shrink-0 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer';
+        } else {
+          btn.className = 'shrink-0 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-50 text-slate-300 hover:text-slate-500 transition cursor-pointer';
+        }
+      }
+    }
+
+    async function renderCurrentSlide() {
+      if (slides.length === 0 || !isPdfMode) {
+        emptyStageLayer.classList.remove('hidden');
+        pdfImgLayer.classList.add('hidden');
+        centerPlayBtn.classList.add('hidden');
+        extractedTextBox.classList.add('hidden');
+        if (slideLangToggleBtn) slideLangToggleBtn.classList.add('hidden');
+
+        subtitleDisplay.textContent = 'Chưa có file PDF. Hãy tải lên tài liệu để hệ thống tự động đọc số trang và soạn kịch bản hướng dẫn cho từng trang.';
+        subtitleDisplay.className = 'text-xs sm:text-sm font-medium leading-relaxed text-slate-300';
+        editorSlideBadge.textContent = 'Chưa có trang';
+        editorSlideBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold';
+        subtitleInput.value = '';
+        speechInput.value = '';
+        renderProgressBar();
+        updateScriptSourceBadge();
+        return;
+      }
+
+      const slide = slides[currentIndex];
+      if (!slide) return;
+      const numStr = String(currentIndex + 1).padStart(2, '0');
+      const effLang = getEffectiveSlideLang(currentIndex);
+
+      emptyStageLayer.classList.add('hidden');
+      pdfImgLayer.classList.remove('hidden');
+      centerPlayBtn.classList.remove('hidden');
+
+      subtitleDisplay.textContent = slide.subtitle;
+      subtitleDisplay.className = 'text-xs sm:text-sm font-medium leading-relaxed text-slate-100';
+      renderProgressBar();
+      updateScriptSourceBadge();
+
+      slideSelector.value = String(currentIndex);
+      editorSlideBadge.textContent = `Trang ${numStr} / ${slides.length}`;
+      editorSlideBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[11px] font-bold';
+
+      if (slideLangToggleBtn) {
+        slideLangToggleBtn.classList.remove('hidden');
+        if (effLang === 'en') {
+          slideLangToggleBtn.innerHTML = '<span>Ngôn ngữ trang: EN (English) ⇄</span>';
+          slideLangToggleBtn.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold transition cursor-pointer';
+        } else {
+          slideLangToggleBtn.innerHTML = '<span>Ngôn ngữ trang: VI (Tiếng Việt) ⇄</span>';
+          slideLangToggleBtn.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[11px] font-bold transition cursor-pointer';
+        }
+      }
+
+      subtitleInput.value = slide.subtitle;
+      speechInput.value = slide.speech;
+
+      extractedTextBox.classList.remove('hidden');
+      const raw = slide.rawText || '';
+      extractedTextStats.textContent = `${raw.length} ký tự`;
+      extractedPdfTextPreview.textContent = raw || '(Trang này không có lớp văn bản, chỉ chứa hình ảnh)';
+
+      const cachedImg = pdfSlideImages[currentIndex];
+      if (cachedImg) {
+        pdfImgLayer.style.opacity = '0.25';
+        pdfImgLayer.src = cachedImg;
+        requestAnimationFrame(() => { pdfImgLayer.style.opacity = '1'; });
+      } else {
+        const targetIdx = currentIndex;
+        pdfImgLayer.style.opacity = '0.35';
+        const renderedUrl = await ensurePdfPageRendered(targetIdx);
+        if (renderedUrl && currentIndex === targetIdx) {
+          pdfImgLayer.src = renderedUrl;
+          requestAnimationFrame(() => { pdfImgLayer.style.opacity = '1'; });
+        }
+      }
+      preloadAdjacentPdfPages(currentIndex);
+    }
+
+    // =========================================================================
+    // BỘ MÁY ĐỌC (GEMINI 3.8 TTS & WEB SPEECH API NGẮT NGHỈ 280MS)
+    // =========================================================================
+    function splitIntoSentences(text) {
+      return (text || '')
+        .replace(/([.!?;])\s+/g, '$1\n')
+        .split(/\n+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+    }
+
+    function stopSpeechAndTimers() {
+      speechSessionId++;
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      if (geminiAudioEl) {
+        geminiAudioEl.pause();
+        geminiAudioEl.onended = null;
+        geminiAudioEl.onerror = null;
+      }
+      while (activeTimers.length > 0) {
+        clearTimeout(activeTimers.pop());
+      }
+    }
+
+    async function speakCurrentSlide(singleTest = false) {
+      stopSpeechAndTimers();
+      const mySession = speechSessionId;
+      const effLang = getEffectiveSlideLang(currentIndex);
+
+      if (isPdfMode && !pdfSlideImages[currentIndex]) {
+        playbackStatus.textContent = `Đang tải hình trang ${currentIndex + 1}...`;
+        await ensurePdfPageRendered(currentIndex);
+        if (mySession !== speechSessionId) return;
+        if (pdfSlideImages[currentIndex]) {
+          pdfImgLayer.src = pdfSlideImages[currentIndex];
+          pdfImgLayer.style.opacity = '1';
+        }
+      }
+
+      if (voiceEngine === 'gemini38') {
+        const textToRead = (slides[currentIndex].subtitle || slides[currentIndex].speech || '').trim();
+        playbackStatus.textContent = effLang === 'en'
+          ? 'Đang tạo giọng English (Gemini 3.8)...'
+          : 'Đang tạo giọng Gemini 3.8...';
+
+        synthesizeWithGemini38(textToRead, `slide_${currentIndex}`, effLang)
+          .then(async (audioUrl) => {
+            if (mySession !== speechSessionId) return;
+            if (!singleTest && !isPlaying) return;
+
+            const audio = ensureGeminiAudioElement();
+            audio.src = audioUrl;
+            audio.onended = () => {
+              if (mySession !== speechSessionId) return;
+              if (singleTest) playbackStatus.textContent = 'Đã đọc thử xong';
+              else finishSlideNarration(mySession);
+            };
+            audio.onerror = () => {
+              if (mySession !== speechSessionId) return;
+              if (!singleTest) finishSlideNarration(mySession);
+            };
+            playbackStatus.textContent = singleTest
+              ? `Đang đọc thử ${effLang.toUpperCase()} (Gemini 3.8)...`
+              : `Đang phát giọng ${effLang.toUpperCase()} (Gemini 3.8)...`;
+            await audio.play();
+          })
+          .catch((err) => {
+            if (mySession !== speechSessionId) return;
+            isPlaying = false;
+            updatePlayUI();
+            playbackStatus.textContent = 'Lỗi Gemini 3.8 TTS';
+            showToast(`Không thể đọc bằng Gemini 3.8: ${err.message}`, 'error');
+          });
+        return;
+      }
+
+      const speechText = effLang === 'en'
+        ? (slides[currentIndex].speech || slides[currentIndex].subtitle || '').trim()
+        : (slides[currentIndex].speech || '').trim();
+      const sentences = splitIntoSentences(speechText);
+
+      const langTag = effLang === 'en' ? 'English' : 'Tiếng Việt';
+      playbackStatus.textContent = singleTest
+        ? `Đang đọc thử (${langTag})...`
+        : `Đang phát thuyết minh (${langTag})...`;
+
+      if (!('speechSynthesis' in window) || sentences.length === 0) {
+        if (!singleTest && isPlaying) {
+          const t = setTimeout(() => finishSlideNarration(mySession), 4500);
+          activeTimers.push(t);
+        }
+        return;
+      }
+
+      let sentenceIdx = 0;
+
+      function speakNextSentence() {
+        if (mySession !== speechSessionId) return;
+        if (!singleTest && !isPlaying) return;
+
+        if (sentenceIdx >= sentences.length) {
+          if (singleTest) {
+            playbackStatus.textContent = 'Đã đọc thử xong';
+          } else {
+            finishSlideNarration(mySession);
+          }
+          return;
+        }
+
+        const chunk = sentences[sentenceIdx];
+        const utterance = new SpeechSynthesisUtterance(chunk);
+        utterance.rate = speechRate;
+        utterance.pitch = effLang === 'en' ? Math.min(1.12, Math.max(0.88, speechPitch)) : speechPitch;
+
+        if (effLang === 'en') {
+          utterance.lang = 'en-US';
+          if (selectedEnVoiceIndex >= 0 && availableEnVoices[selectedEnVoiceIndex]) {
+            utterance.voice = availableEnVoices[selectedEnVoiceIndex];
+            utterance.lang = availableEnVoices[selectedEnVoiceIndex].lang || 'en-US';
+          }
+        } else {
+          utterance.lang = 'vi-VN';
+          if (selectedVoiceIndex >= 0 && availableVoices[selectedVoiceIndex]) {
+            utterance.voice = availableVoices[selectedVoiceIndex];
+          }
+        }
+
+        let handled = false;
+        const proceed = () => {
+          if (handled || mySession !== speechSessionId) return;
+          handled = true;
+          sentenceIdx++;
+          const pauseTimer = setTimeout(() => speakNextSentence(), 280);
+          activeTimers.push(pauseTimer);
+        };
+
+        utterance.onend = proceed;
+        utterance.onerror = proceed;
+
+        const words = chunk.split(/\s+/).filter(Boolean).length;
+        const guardMs = Math.max(4000, Math.round((words / 1.8) * 1000 / speechRate) + 3500);
+        const guardTimer = setTimeout(() => {
+          if (!handled && mySession === speechSessionId) {
+            window.speechSynthesis.cancel();
+            proceed();
+          }
+        }, guardMs);
+        activeTimers.push(guardTimer);
+
+        window.speechSynthesis.speak(utterance);
+      }
+
+      speakNextSentence();
+    }
+
+    function finishSlideNarration(sessionId) {
+      if (sessionId !== speechSessionId || !isPlaying) return;
+
+      const { endIdx } = getRangeBounds();
+      if (autoAdvanceToggle.checked && currentIndex < endIdx) {
+        playbackStatus.textContent = `Đang chuyển sang trang ${currentIndex + 2}...`;
+        const t = setTimeout(async () => {
+          if (sessionId !== speechSessionId || !isPlaying) return;
+          currentIndex++;
+          await renderCurrentSlide();
+          if (sessionId !== speechSessionId || !isPlaying) return;
+          speakCurrentSlide(false);
+        }, 550);
+        activeTimers.push(t);
+      } else {
+        isPlaying = false;
+        updatePlayUI();
+        playbackStatus.textContent = currentIndex >= endIdx
+          ? `Đã phát xong đến trang ${endIdx + 1} / ${slides.length}`
+          : 'Tạm dừng';
+        if (isExportRecording) {
+          playbackStatus.textContent = 'Đang hoàn tất & đóng gói video...';
+          setTimeout(() => stopExportRecording(), 600);
+        }
+      }
+    }
+
+    // =========================================================================
+    // TÍNH NĂNG TỰ ĐỘNG ĐỌC & XUẤT FILE VIDEO MP4 (H.264) / WEBM VỀ MÁY
+    // =========================================================================
+    function checkBrowserMp4Support() {
+      const mp4Mime = pickSupportedVideoMimeType(false, 'mp4', true);
+      if (mp4Mime) {
+        mp4SupportBadge.textContent = 'Hỗ trợ xuất thẳng MP4 (H.264)';
+        mp4SupportBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200';
+      } else {
+        mp4SupportBadge.textContent = 'Trình duyệt này chỉ hỗ trợ WebM (dùng Chrome/Edge để xuất MP4)';
+        mp4SupportBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200';
+      }
+    }
+
+    function openExportModal() {
+      if (slides.length === 0) {
+        showToast('Vui lòng tải file PDF lên trước khi xuất video.', 'info');
+        triggerPdfUpload();
+        return;
+      }
+      updateExportRangeSummary();
+      checkBrowserMp4Support();
+      exportModal.classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeExportModal() {
+      exportModal.classList.add('hidden');
+    }
+
+    function closeExportDoneModal() {
+      exportDoneModal.classList.add('hidden');
+      if (exportedVideoPreview) {
+        exportedVideoPreview.pause();
+      }
+    }
+
+    function setRecordingUI(recording) {
+      isExportRecording = recording;
+      exportVideoBtn.classList.toggle('hidden', recording);
+      recordingControlsWrap.classList.toggle('hidden', !recording);
+
+      if (recording) {
+        recordingStartTime = Date.now();
+        recordingStatsText.textContent = '00:00 • 0.0 MB';
+        if (recordingStatsTimer) clearInterval(recordingStatsTimer);
+        recordingStatsTimer = setInterval(() => {
+          const sec = Math.floor((Date.now() - recordingStartTime) / 1000);
+          const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+          const ss = String(sec % 60).padStart(2, '0');
+          const totalBytes = recordedChunks.reduce((acc, c) => acc + (c?.size || 0), 0);
+          const mb = (totalBytes / (1024 * 1024)).toFixed(1);
+          recordingStatsText.textContent = `${mm}:${ss} • ${mb} MB`;
+        }, 400);
+      } else if (recordingStatsTimer) {
+        clearInterval(recordingStatsTimer);
+        recordingStatsTimer = null;
+      }
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // Ưu tiên chọn chuẩn MP4 (H.264/AAC) để mở được trên mọi thiết bị & ứng dụng
+    function pickSupportedVideoMimeType(hasAudio, preferredFormat = 'mp4', strictOnly = false) {
+      if (!window.MediaRecorder) return '';
+
+      const mp4Candidates = hasAudio
+        ? [
+            'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+            'video/mp4;codecs=avc1.4D401E,mp4a.40.2',
+            'video/mp4;codecs=avc1,mp4a.40.2',
+            'video/mp4;codecs=h264,aac',
+            'video/mp4'
+          ]
+        : [
+            'video/mp4;codecs=avc1.42E01E',
+            'video/mp4;codecs=avc1.4D401E',
+            'video/mp4;codecs=avc1',
+            'video/mp4;codecs=h264',
+            'video/mp4'
+          ];
+
+      const webmCandidates = hasAudio
+        ? [
+            'video/webm;codecs=vp9,opus',
+            'video/webm;codecs=vp8,opus',
+            'video/webm'
+          ]
+        : [
+            'video/webm;codecs=vp9',
+            'video/webm;codecs=vp8',
+            'video/webm'
+          ];
+
+      let list;
+      if (strictOnly) {
+        list = preferredFormat === 'mp4' ? mp4Candidates : webmCandidates;
+      } else {
+        list = preferredFormat === 'webm'
+          ? [...webmCandidates, ...mp4Candidates]
+          : [...mp4Candidates, ...webmCandidates];
+      }
+
+      for (const mime of list) {
+        try {
+          if (MediaRecorder.isTypeSupported(mime)) return mime;
+        } catch (e) {}
+      }
+      return '';
+    }
+
+    async function beginAutoPlaybackForExport() {
+      const { startIdx } = getRangeBounds();
+      autoAdvanceToggle.checked = true;
+      currentIndex = startIdx;
+      await renderCurrentSlide();
+      isPlaying = true;
+      updatePlayUI();
+      speakCurrentSlide(false);
+    }
+
+    async function startTabRecordingAndExport() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        showToast('Trình duyệt không hỗ trợ ghi tab tại đây. Hãy dùng Cách 1 (Xuất Video trực tiếp).', 'error');
+        return;
+      }
+
+      try {
+        exportStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 30 },
+          audio: true,
+          preferCurrentTab: true
+        });
+      } catch (err) {
+        console.error('Lỗi cấp quyền ghi tab:', err);
+        showToast('Bạn đã hủy cấp quyền ghi tab hoặc trình duyệt không hỗ trợ. Hãy thử Cách 1!', 'error');
+        return;
+      }
+
+      closeExportModal();
+      const { startIdx, endIdx } = getRangeBounds();
+      const baseName = (pdfFileName || 'Video_PDF').replace(/[^a-zA-Z0-9_\-\u00C0-\u024F\u1E00-\u1EFF]+/g, '_');
+      const started = startMediaRecorderWithStream(exportStream, `${baseName}_Trang_${startIdx + 1}_${endIdx + 1}_CoTieng`);
+      if (!started) return;
+
+      const videoTrack = exportStream.getVideoTracks()[0];
+      if (videoTrack) {
+        videoTrack.onended = () => {
+          if (isExportRecording) stopExportRecording();
+        };
+      }
+
+      showToast(`Đang ghi hình & tự động đọc từ Trang ${startIdx + 1} đến Trang ${endIdx + 1}...`, 'info');
+      await beginAutoPlaybackForExport();
+    }
+
+    async function startCanvasRecordingAndExport() {
+      if (!window.MediaRecorder) {
+        showToast('Trình duyệt của bạn không hỗ trợ MediaRecorder để xuất video.', 'error');
+        return;
+      }
+
+      closeExportModal();
+      const { startIdx, endIdx } = getRangeBounds();
+      const baseName = (pdfFileName || 'Video_PDF').replace(/[^a-zA-Z0-9_\-\u00C0-\u024F\u1E00-\u1EFF]+/g, '_');
+
+      await ensurePdfPageRendered(startIdx);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 1280;
+      canvas.height = 720;
+      const ctx = canvas.getContext('2d');
+      let frameTick = 0;
+
+      const drawFrame = () => {
+        frameTick++;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const slide = slides[currentIndex] || slides[0];
+        if (!slide) return;
+
+        if (isPdfMode && pdfImgLayer.complete && pdfImgLayer.naturalWidth > 0) {
+          const imgRatio = pdfImgLayer.naturalWidth / pdfImgLayer.naturalHeight;
+          const canvasRatio = canvas.width / canvas.height;
+          let drawW = canvas.width;
+          let drawH = canvas.height;
+          let offsetX = 0;
+          let offsetY = 0;
+
+          if (imgRatio > canvasRatio) {
+            drawH = canvas.width / imgRatio;
+            offsetY = (canvas.height - drawH) / 2;
+          } else {
+            drawW = canvas.height * imgRatio;
+            offsetX = (canvas.width - drawW) / 2;
+          }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(pdfImgLayer, offsetX, offsetY, drawW, drawH);
+        } else {
+          const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+          grad.addColorStop(0, '#0f172a');
+          grad.addColorStop(1, '#0369a1');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = '700 22px Inter, sans-serif';
+          ctx.fillText(`TRANG ${String(currentIndex + 1).padStart(2, '0')} / ${slides.length}`, 72, 110);
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '800 44px Inter, sans-serif';
+          wrapCanvasText(ctx, slide.title, 72, 185, canvas.width - 144, 56);
+        }
+
+        if (showSubtitleBar && slide.subtitle) {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+          ctx.fillRect(48, canvas.height - 126, canvas.width - 96, 98);
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = '600 23px Inter, sans-serif';
+          wrapCanvasText(ctx, slide.subtitle, 72, canvas.height - 88, canvas.width - 144, 33);
+        }
+
+        // Giữ luồng frame H.264 hoạt động đều đặn ngay cả khi slide đứng yên
+        ctx.fillStyle = frameTick % 2 === 0 ? 'rgba(0,0,0,0.01)' : 'rgba(255,255,255,0.01)';
+        ctx.fillRect(0, 0, 1, 1);
+      };
+
+      drawFrame();
+      canvasRenderTimer = setInterval(drawFrame, 33);
+
+      const canvasStream = canvas.captureStream(30);
+      let fileBasePrefix = `${baseName}_Trang_${startIdx + 1}_${endIdx + 1}`;
+
+      if (voiceEngine === 'gemini38') {
+        try {
+          const audio = ensureGeminiAudioElement();
+          if (!exportAudioCtx) {
+            exportAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            exportAudioDest = exportAudioCtx.createMediaStreamDestination();
+            exportMediaSource = exportAudioCtx.createMediaElementSource(audio);
+            exportMediaSource.connect(exportAudioDest);
+            exportMediaSource.connect(exportAudioCtx.destination);
+          }
+          if (exportAudioCtx.state === 'suspended') await exportAudioCtx.resume();
+          exportAudioDest.stream.getAudioTracks().forEach(track => canvasStream.addTrack(track));
+          fileBasePrefix += '_Gemini38';
+        } catch (e) {
+          console.warn('Không thể gộp audio stream:', e);
+        }
+      }
+
+      exportStream = canvasStream;
+      const started = startMediaRecorderWithStream(exportStream, fileBasePrefix);
+      if (!started) {
+        if (canvasRenderTimer) {
+          clearInterval(canvasRenderTimer);
+          canvasRenderTimer = null;
+        }
+        return;
+      }
+
+      const fmtLabel = exportFileName.endsWith('.mp4') ? 'MP4' : 'WebM';
+      showToast(
+        voiceEngine === 'gemini38'
+          ? `Đang xuất Video ${fmtLabel} Trang ${startIdx + 1}–${endIdx + 1} kèm giọng Gemini 3.8 TTS...`
+          : `Đang quay Video ${fmtLabel} Trang ${startIdx + 1}–${endIdx + 1} theo nhịp giọng đọc...`,
+        'info'
+      );
+      await beginAutoPlaybackForExport();
+    }
+
+    function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
+      const words = (text || '').split(/\s+/);
+      let line = '';
+      let currY = y;
+      for (let i = 0; i < words.length; i++) {
+        const testLine = line + (line ? ' ' : '') + words[i];
+        if (ctx.measureText(testLine).width > maxWidth && line) {
+          ctx.fillText(line, x, currY);
+          line = words[i];
+          currY += lineHeight;
+        } else {
+          line = testLine;
+        }
+      }
+      if (line) ctx.fillText(line, x, currY);
+    }
+
+    function triggerAnchorDownload(url, filename) {
+      try {
+        const a = document.createElement('a');
+        a.style.display = 'none';
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          if (a.parentNode) a.parentNode.removeChild(a);
+        }, 1000);
+      } catch (e) {
+        console.warn('Tự động kích hoạt tải xuống bị chặn:', e);
+      }
+    }
+
+    function startMediaRecorderWithStream(stream, fileBasePrefix) {
+      recordedChunks = [];
+      const hasAudio = stream.getAudioTracks().length > 0;
+      const preferredFormat = exportFormatSelect ? exportFormatSelect.value : 'mp4';
+      const mimeType = pickSupportedVideoMimeType(hasAudio, preferredFormat, false);
+
+      try {
+        mediaRecorder = mimeType
+          ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3000000 })
+          : new MediaRecorder(stream);
+      } catch (err) {
+        try {
+          mediaRecorder = new MediaRecorder(stream);
+        } catch (fallbackErr) {
+          console.error('Không thể khởi tạo MediaRecorder:', fallbackErr);
+          showToast(`Trình duyệt không thể bắt đầu ghi video: ${fallbackErr.message}`, 'error');
+          return false;
+        }
+      }
+
+      const actualMime = (mediaRecorder.mimeType || mimeType || 'video/mp4').toLowerCase();
+      const isMp4 = actualMime.includes('mp4');
+      const ext = isMp4 ? 'mp4' : 'webm';
+      const cleanBlobType = isMp4 ? 'video/mp4' : 'video/webm';
+      exportFileName = `${fileBasePrefix}.${ext}`;
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          recordedChunks.push(e.data);
+        }
+      };
+
+      mediaRecorder.onerror = (e) => {
+        console.error('Lỗi trong quá trình ghi MediaRecorder:', e);
+        showToast('Quá trình ghi video gặp sự cố. Vui lòng thử lại.', 'error');
+        setRecordingUI(false);
+      };
+
+      mediaRecorder.onstop = () => {
+        const elapsedSec = Math.max(1, Math.round((Date.now() - recordingStartTime) / 1000));
+
+        if (canvasRenderTimer) {
+          clearInterval(canvasRenderTimer);
+          canvasRenderTimer = null;
+        }
+        if (exportStream) {
+          exportStream.getTracks().forEach(t => t.stop());
+          exportStream = null;
+        }
+
+        setRecordingUI(false);
+
+        if (recordedChunks.length === 0) {
+          playbackStatus.textContent = 'Không có dữ liệu video';
+          showToast('Chưa ghi được khung hình nào. Hãy thử chạy lại và đợi ít nhất 1–2 giây.', 'error');
+          return;
+        }
+
+        const blob = new Blob(recordedChunks, { type: cleanBlobType });
+        if (lastExportedBlobUrl) {
+          try { URL.revokeObjectURL(lastExportedBlobUrl); } catch (e) {}
+        }
+        const url = URL.createObjectURL(blob);
+        lastExportedBlobUrl = url;
+
+        const sizeMb = (blob.size / (1024 * 1024)).toFixed(2);
+        playbackStatus.textContent = `Đã xuất xong ${ext.toUpperCase()} (${sizeMb} MB)`;
+
+        triggerAnchorDownload(url, exportFileName);
+
+        if (exportedVideoPreview && directDownloadLink && exportDoneModal) {
+          exportedVideoPreview.src = url;
+          directDownloadLink.href = url;
+          directDownloadLink.download = exportFileName;
+          exportedFileMeta.textContent = `${exportFileName} • Chuẩn ${ext.toUpperCase()} • ${elapsedSec}s • ${sizeMb} MB`;
+          exportDoneModal.classList.remove('hidden');
+          if (window.lucide) lucide.createIcons();
+        }
+
+        showToast(`Đã tạo xong video ${exportFileName} (${sizeMb} MB)!`, 'success');
+      };
+
+      try {
+        setRecordingUI(true);
+        mediaRecorder.start(1000);
+        return true;
+      } catch (startErr) {
+        console.error('Lỗi mediaRecorder.start:', startErr);
+        setRecordingUI(false);
+        showToast(`Không thể bắt đầu quay video: ${startErr.message}`, 'error');
+        return false;
+      }
+    }
+
+    function stopExportRecording() {
+      stopSpeechAndTimers();
+      isPlaying = false;
+      updatePlayUI();
+
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        try {
+          mediaRecorder.stop();
+        } catch (e) {
+          console.error('Lỗi khi dừng ghi:', e);
+          setRecordingUI(false);
+        }
+      } else {
+        setRecordingUI(false);
+      }
+    }
+
+    // =========================================================================
+    // CÁC HÀM ĐIỀU KHIỂN PLAYER & BIÊN TẬP KỊCH BẢN
+    // =========================================================================
+    function updatePlayUI() {
+      if (slides.length === 0) {
+        centerPlayBtn.classList.add('hidden');
+        playPauseLabel.textContent = 'Phát';
+        playPauseIcon.setAttribute('data-lucide', 'play');
+        if (window.lucide) lucide.createIcons();
+        return;
+      }
+
+      centerPlayBtn.classList.remove('hidden');
+      if (isPlaying) {
+        centerPlayBtn.classList.add('opacity-0', 'pointer-events-none');
+        playPauseLabel.textContent = 'Tạm dừng';
+        playPauseIcon.setAttribute('data-lucide', 'pause');
+      } else {
+        centerPlayBtn.classList.remove('opacity-0', 'pointer-events-none');
+        playPauseLabel.textContent = 'Phát';
+        playPauseIcon.setAttribute('data-lucide', 'play');
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function togglePlay() {
+      if (slides.length === 0) {
+        showToast('Hãy tải file PDF lên để bắt đầu phát thuyết minh tự động.', 'info');
+        triggerPdfUpload();
+        return;
+      }
+      isPlaying = !isPlaying;
+      updatePlayUI();
+      if (isPlaying) {
+        speakCurrentSlide(false);
+      } else {
+        stopSpeechAndTimers();
+        playbackStatus.textContent = 'Tạm dừng';
+      }
+    }
+
+    async function goToSlide(index) {
+      if (slides.length === 0) return;
+      const maxIdx = slides.length - 1;
+      currentIndex = Math.max(0, Math.min(maxIdx, index));
+      await renderCurrentSlide();
+      if (isPlaying) {
+        speakCurrentSlide(false);
+      } else {
+        stopSpeechAndTimers();
+        playbackStatus.textContent = 'Sẵn sàng';
+      }
+    }
+
+    function prevSlide() { goToSlide(currentIndex - 1); }
+    function nextSlide() { goToSlide(currentIndex + 1); }
+    function onSlideSelectChange() {
+      if (slides.length === 0 || slideSelector.value === '') return;
+      goToSlide(parseInt(slideSelector.value, 10));
+    }
+
+    function onVoiceSettingsChange() {
+      selectedVoiceIndex = parseInt(voiceSelect.value, 10);
+      updateVoiceIndicatorUI(true);
+      if (isPlaying && voiceEngine === 'browser') speakCurrentSlide(false);
+    }
+
+    function toggleSubtitleBar() {
+      showSubtitleBar = !showSubtitleBar;
+      subtitleBarWrapper.classList.toggle('hidden', !showSubtitleBar);
+      toggleSubtitleLabel.textContent = showSubtitleBar ? 'Phụ đề: Bật' : 'Phụ đề: Tắt';
+      toggleSubtitleBtn.className = showSubtitleBar
+        ? 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold transition cursor-pointer'
+        : 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 text-xs font-semibold transition cursor-pointer';
+    }
+
+    function toggleEditorPanel() {
+      editorOpen = !editorOpen;
+      editorBody.classList.toggle('hidden', !editorOpen);
+      editorChevron.style.transform = editorOpen ? 'rotate(0deg)' : 'rotate(-90deg)';
+    }
+
+    function testCurrentSlideVoice() {
+      if (slides.length === 0) {
+        showToast('Vui lòng tải file PDF lên trước khi đọc thử trang.', 'info');
+        return;
+      }
+      isPlaying = false;
+      updatePlayUI();
+      speakCurrentSlide(true);
+    }
+
+    function testFemaleVoiceSample() {
+      stopSpeechAndTimers();
+      isPlaying = false;
+      updatePlayUI();
+
+      if (!('speechSynthesis' in window)) {
+        showToast('Trình duyệt của bạn không hỗ trợ đọc giọng nói.', 'error');
+        return;
+      }
+
+      const sampleText = preferredGender === 'male'
+        ? 'Xin chào anh chị và các bạn. Đây là giọng nam hướng dẫn thuyết minh tự động cho tài liệu của bạn.'
+        : 'Xin chào anh chị và các bạn. Đây là giọng nữ hướng dẫn thuyết minh tự động cho tài liệu của bạn.';
+      const utterance = new SpeechSynthesisUtterance(sampleText);
+      utterance.lang = 'vi-VN';
+      utterance.rate = speechRate;
+      utterance.pitch = speechPitch;
+
+      if (selectedVoiceIndex >= 0 && availableVoices[selectedVoiceIndex]) {
+        utterance.voice = availableVoices[selectedVoiceIndex];
+      }
+
+      playbackStatus.textContent = preferredGender === 'male' ? 'Đang nghe thử giọng nam...' : 'Đang nghe thử giọng nữ...';
+      utterance.onend = () => {
+        playbackStatus.textContent = slides.length > 0 ? 'Sẵn sàng' : 'Chờ tải file PDF';
+      };
+      utterance.onerror = () => {
+        playbackStatus.textContent = slides.length > 0 ? 'Sẵn sàng' : 'Chờ tải file PDF';
+      };
+
+      window.speechSynthesis.speak(utterance);
+    }
+
+    function testEnglishVoiceSample() {
+      stopSpeechAndTimers();
+      isPlaying = false;
+      updatePlayUI();
+
+      if (!('speechSynthesis' in window)) {
+        showToast('Trình duyệt của bạn không hỗ trợ đọc giọng nói.', 'error');
+        return;
+      }
+
+      const sampleText = 'Hello everyone. This is the English voice narrator ready to read your English slides clearly and naturally.';
+      const utterance = new SpeechSynthesisUtterance(sampleText);
+      utterance.lang = 'en-US';
+      utterance.rate = speechRate;
+      utterance.pitch = Math.min(1.12, Math.max(0.88, speechPitch));
+
+      if (selectedEnVoiceIndex >= 0 && availableEnVoices[selectedEnVoiceIndex]) {
+        utterance.voice = availableEnVoices[selectedEnVoiceIndex];
+        utterance.lang = availableEnVoices[selectedEnVoiceIndex].lang || 'en-US';
+      }
+
+      playbackStatus.textContent = 'Đang nghe thử giọng English...';
+      utterance.onend = () => {
+        playbackStatus.textContent = slides.length > 0 ? 'Sẵn sàng' : 'Chờ tải file PDF';
+      };
+      utterance.onerror = () => {
+        playbackStatus.textContent = slides.length > 0 ? 'Sẵn sàng' : 'Chờ tải file PDF';
+      };
+
+      window.speechSynthesis.speak(utterance);
+    }
+
+    function onSpeedSliderInput() {
+      speechRate = parseFloat(speedSlider.value);
+      speedValue.textContent = `${speechRate.toFixed(2)}x`;
+      if (isPlaying && voiceEngine === 'browser') speakCurrentSlide(false);
+    }
+
+    function onPitchSliderInput() {
+      speechPitch = parseFloat(pitchSlider.value);
+      pitchValue.textContent = speechPitch.toFixed(2);
+      if (isPlaying && voiceEngine === 'browser') speakCurrentSlide(false);
+    }
+
+    function onSubtitleEdit() {
+      if (!slides[currentIndex]) return;
+      slides[currentIndex].subtitle = subtitleInput.value;
+      subtitleDisplay.textContent = subtitleInput.value;
+    }
+
+    function onSpeechEdit() {
+      if (!slides[currentIndex]) return;
+      slides[currentIndex].speech = speechInput.value;
+    }
+
+    async function resetCurrentSlideScript() {
+      if (slides.length === 0 || !pdfPageStructuredData[currentIndex]) {
+        showToast('Chưa có dữ liệu PDF để tạo lại kịch bản.', 'info');
+        return;
+      }
+
+      const regenerated = autoGenerateScriptForPage(
+        currentIndex + 1,
+        slides.length,
+        pdfPageStructuredData[currentIndex]
+      );
+      slides[currentIndex] = regenerated;
+      buildSlideSelector();
+      await renderCurrentSlide();
+      showToast(`Đã tạo lại kịch bản tự động từ nội dung PDF cho Trang ${currentIndex + 1}.`, 'info');
+    }
+
+    // Phím tắt Space (Phát/Dừng) và Mũi tên trái/phải
+    document.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === 'ArrowRight') {
+        nextSlide();
+      } else if (e.code === 'ArrowLeft') {
+        prevSlide();
+      }
+    });
+
+    // Khởi tạo khi trang tải xong
+    window.onload = function () {
+      loadGeminiConfig();
+      loadBrowserVoices();
+      syncRangeInputsWithTotal();
+      buildSlideSelector();
+      buildProgressChips();
+      renderCurrentSlide();
+      updatePlayUI();
+      if (window.lucide) lucide.createIcons();
+    };
+  </script>
+</body>
+</html>
