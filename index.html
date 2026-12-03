@@ -90,10 +90,10 @@
 </head>
 <body class="min-h-screen flex flex-col items-center p-2 sm:p-4 md:p-6">
 
-  <!-- Thông báo Toast (không dùng alert) -->
-  <div id="toastBox" class="fixed top-4 right-4 z-50 hidden max-w-sm bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl text-xs sm:text-sm flex items-center gap-2.5 border border-slate-700">
-    <i id="toastIcon" data-lucide="info" class="w-4 h-4 text-sky-400 shrink-0"></i>
-    <span id="toastMsg">Thông báo</span>
+  <!-- Thông báo Toast (không dùng alert, chống tràn lề phải) -->
+  <div id="toastBox" class="fixed top-4 right-4 z-50 hidden max-w-[calc(100vw-2rem)] sm:max-w-md max-h-48 overflow-y-auto bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl text-xs sm:text-sm flex items-start gap-2.5 border border-slate-700">
+    <i id="toastIcon" data-lucide="info" class="w-4 h-4 text-sky-400 shrink-0 mt-0.5"></i>
+    <span id="toastMsg" class="min-w-0 break-words leading-relaxed">Thông báo</span>
   </div>
 
   <!-- Hộp thoại Xuất & Tải Video (.mp4 / .webm) -->
@@ -669,7 +669,28 @@
             </div>
           </div>
 
-          <!-- Hàng 3: Phong cách đọc + Nút Nhân bản giọng + Nghe thử -->
+          <!-- Hàng 3: Khóa đồng bộ 1 người nói + Vùng giọng tiếng Việt -->
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center bg-white border border-violet-200/80 rounded-xl p-2.5">
+            <div class="md:col-span-5 space-y-1">
+              <label for="geminiAccentSelect" class="block text-[11px] font-bold text-slate-700">
+                Vùng giọng Tiếng Việt (Khóa cố định)
+              </label>
+              <select id="geminiAccentSelect" onchange="saveGeminiConfig()" class="w-full bg-slate-50 border border-slate-200 focus:border-violet-500 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer">
+                <option value="north" selected>Giọng Miền Bắc chuẩn (Hà Nội — đồng nhất)</option>
+                <option value="south">Giọng Miền Nam nhẹ nhàng (Sài Gòn — đồng nhất)</option>
+                <option value="neutral">Tiếng Việt chuẩn tự nhiên</option>
+              </select>
+            </div>
+
+            <div class="md:col-span-7 flex items-start gap-2 pt-1 md:pt-4">
+              <input id="geminiLockSingleSpeakerToggle" type="checkbox" checked onchange="saveGeminiConfig()" class="mt-0.5 w-4 h-4 rounded accent-violet-600 cursor-pointer shrink-0" />
+              <label for="geminiLockSingleSpeakerToggle" class="text-[11px] text-slate-700 leading-relaxed cursor-pointer select-none">
+                <strong class="text-violet-900">Khóa đồng bộ 1 người nói xuyên suốt:</strong> Giữ nguyên 1 model, 1 âm sắc &amp; nối mạch phiên đọc giữa các trang (không tự nhảy model hay đổi giọng khi gặp từ tiếng Anh).
+              </label>
+            </div>
+          </div>
+
+          <!-- Hàng 4: Phong cách đọc + Nút Nhân bản giọng + Nghe thử -->
           <div class="flex flex-wrap items-end justify-between gap-2.5">
             <div class="flex-1 min-w-[220px] space-y-1">
               <label for="geminiStyleInput" class="block text-[11px] font-bold text-slate-700">
@@ -797,6 +818,108 @@
       </div>
     </section>
 
+    <!-- ===================================================================== -->
+    <!-- BỘ NÃO PHÂN TÍCH CỤC BỘ (0 TOKEN) & TỪ ĐIỂN TỰ HỌC                    -->
+    <!-- ===================================================================== -->
+    <section id="localBrainCard" class="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-emerald-50/50">
+        <button type="button" onclick="toggleLocalBrainPanel()" class="inline-flex items-center gap-2 text-left cursor-pointer">
+          <i id="localBrainChevron" data-lucide="chevron-right" class="w-4 h-4 text-emerald-700 transition-transform"></i>
+          <span class="text-xs sm:text-sm font-bold text-slate-800">Bộ não phân tích cục bộ (0 Token) &amp; Từ điển tự học</span>
+          <span id="localBrainStatsBadge" class="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+            0 Token • Đã sẵn sàng
+          </span>
+        </button>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="reanalyzeAllLocalZeroToken()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer" title="Áp dụng phong cách, bộ lọc nhiễu và từ điển vừa dạy cho toàn bộ trang mà không tốn token AI">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Phân tích lại toàn bộ (0 Token)</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="localBrainBody" class="hidden p-4 space-y-4">
+        <!-- Hàng 1: Phong cách soạn cục bộ + Chế độ AI tiết kiệm token -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+            <label for="localStyleSelect" class="block text-xs font-bold text-slate-800">
+              Văn phong soạn kịch bản tự động (0 Token)
+            </label>
+            <select id="localStyleSelect" onchange="onLocalStyleChange()" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500 cursor-pointer">
+              <option value="friendly">Đào tạo thân thiện, dẫn dắt tự nhiên (Khuyên dùng)</option>
+              <option value="concise">Ngắn gọn, đi thẳng vào thao tác (Tối ưu thời lượng)</option>
+              <option value="formal">Trang trọng, chuẩn quy trình doanh nghiệp (SOP)</option>
+            </select>
+            <p class="text-[11px] text-slate-500">
+              Tự nhận diện 9 dạng slide (Trang bìa, Mục lục, Chuyển chương, Các bước tiếp nối, Trạng thái, Biểu mẫu...) và tự sửa lỗi tách dấu tiếng Việt.
+            </p>
+          </div>
+
+          <div class="bg-violet-50/60 border border-violet-200 rounded-xl p-3 space-y-2 flex flex-col justify-between">
+            <label class="flex items-start gap-2.5 cursor-pointer select-none">
+              <input id="smartAiTokenSaverToggle" type="checkbox" checked onchange="saveLocalKnowledge()" class="mt-0.5 w-4 h-4 rounded accent-violet-600 cursor-pointer shrink-0" />
+              <span class="text-xs text-slate-800 leading-relaxed">
+                <strong class="text-violet-900">Chế độ AI siêu tiết kiệm Token:</strong> Khi bấm <em>"AI tinh chỉnh toàn bộ"</em>, chỉ gửi các trang dạng hình ảnh hoặc trang có bố cục phức tạp lên Gemini (tiết kiệm 70–90% lượt gọi Free Tier).
+              </span>
+            </label>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-violet-200/70">
+              <span id="localQualitySummaryText" class="text-[11px] font-semibold text-violet-800">
+                Chưa có dữ liệu phân tích
+              </span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="exportLocalBrainJson()" class="px-2 py-1 rounded-md bg-white hover:bg-violet-100 text-violet-700 border border-violet-200 text-[11px] font-semibold transition cursor-pointer">
+                  Xuất từ điển
+                </button>
+                <button type="button" onclick="document.getElementById('importBrainFileInput').click()" class="px-2 py-1 rounded-md bg-white hover:bg-violet-100 text-violet-700 border border-violet-200 text-[11px] font-semibold transition cursor-pointer">
+                  Nhập từ điển
+                </button>
+                <input id="importBrainFileInput" type="file" accept=".json,application/json" class="hidden" onchange="importLocalBrainJson(event)" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hàng 2: Từ điển phiên âm tự học & Bộ lọc chữ nhiễu tự học -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <!-- Dạy cách đọc thuật ngữ / tiếng Anh -->
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-800">Dạy cách đọc thuật ngữ / tiếng Anh</span>
+              <span id="customPronCount" class="text-[11px] font-mono text-emerald-700 font-bold">0 từ đã học</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <input id="customTermInput" type="text" placeholder="Từ gốc (VD: API, SAP)" class="w-1/3 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-emerald-500" />
+              <input id="customReadAsInput" type="text" placeholder="Cách đọc (VD: A Pê I)" class="flex-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-emerald-500" />
+              <button type="button" onclick="addCustomPronunciation()" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer">
+                + Học
+              </button>
+            </div>
+            <div id="customPronunciationList" class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto custom-scroll">
+              <!-- Danh sách quy tắc đã học -->
+            </div>
+          </div>
+
+          <!-- Dạy lọc bỏ chữ thừa / Logo / Mockup -->
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-800">Dạy bỏ qua chữ thừa / Logo / Mockup</span>
+              <span id="customNoiseCount" class="text-[11px] font-mono text-slate-500 font-bold">0 cụm</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <input id="customNoiseInput" type="text" placeholder="Cụm chữ muốn bỏ qua (VD: Confidential, TÌM HIỂU NGAY)" class="flex-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-emerald-500" />
+              <button type="button" onclick="addCustomNoiseKeyword()" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-900 text-white text-xs font-bold transition cursor-pointer">
+                + Lọc
+              </button>
+            </div>
+            <div id="customNoiseList" class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto custom-scroll">
+              <!-- Danh sách cụm chữ bỏ qua -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Footer bảo mật & hướng dẫn nhanh -->
     <footer class="w-full text-center text-[11px] text-slate-400 pb-3 pt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
       <span class="inline-flex items-center gap-1">
@@ -842,6 +965,26 @@
     let isAiBatchRunning = false;
     let aiBatchAbort = false;
 
+    // Trạng thái Bộ não phân tích cục bộ (0 Token) & Tự học (lưu localStorage)
+    let localBrainOpen = false;
+    let localKnowledge = {
+      style: 'friendly',           // 'friendly' | 'concise' | 'formal'
+      smartAiOnlyNeeded: true,     // Mặc định tiết kiệm token AI
+      pronunciations: [],          // [{ term: 'SAP', readAs: 'Ét A Pê' }]
+      noiseKeywords: [],           // ['Confidential', 'Internal Use Only']
+      learnedFromAiCount: 0
+    };
+    let localAnalysisStats = {
+      repairedWords: 0,
+      filteredNoise: 0,
+      highQuality: 0,
+      needsAi: 0
+    };
+    let crossPageContext = {
+      recurringNoise: new Set(),
+      chapterByPage: []
+    };
+
     // Trạng thái Gemini 3.8 TTS (Studio & Nhân bản giọng)
     let voiceEngine = 'browser';    // 'browser' | 'gemini38'
     let geminiVoiceMode = 'studio'; // 'studio' (Free Tier) | 'clone' (Paid Tier 1+)
@@ -853,6 +996,8 @@
     let geminiAudioEl = null;
     const geminiAudioCache = new Map();
     let lastGeminiTtsCallTs = 0;
+    let geminiSessionInteractionId = null;
+    let geminiSessionSignature = '';
 
     // Trạng thái Xuất & Ghi Video (.mp4 / .webm)
     let mediaRecorder = null;
@@ -952,6 +1097,20 @@
     const extractedTextStats = document.getElementById('extractedTextStats');
     const extractedPdfTextPreview = document.getElementById('extractedPdfTextPreview');
 
+    const localBrainChevron = document.getElementById('localBrainChevron');
+    const localBrainBody = document.getElementById('localBrainBody');
+    const localBrainStatsBadge = document.getElementById('localBrainStatsBadge');
+    const localStyleSelect = document.getElementById('localStyleSelect');
+    const smartAiTokenSaverToggle = document.getElementById('smartAiTokenSaverToggle');
+    const localQualitySummaryText = document.getElementById('localQualitySummaryText');
+    const customTermInput = document.getElementById('customTermInput');
+    const customReadAsInput = document.getElementById('customReadAsInput');
+    const customPronunciationList = document.getElementById('customPronunciationList');
+    const customPronCount = document.getElementById('customPronCount');
+    const customNoiseInput = document.getElementById('customNoiseInput');
+    const customNoiseList = document.getElementById('customNoiseList');
+    const customNoiseCount = document.getElementById('customNoiseCount');
+
     const engineBrowserBtn = document.getElementById('engineBrowserBtn');
     const engineGeminiBtn = document.getElementById('engineGeminiBtn');
     const engineStatusPill = document.getElementById('engineStatusPill');
@@ -977,6 +1136,8 @@
     const recConsentBtn = document.getElementById('recConsentBtn');
     const createCloneVoiceBtn = document.getElementById('createCloneVoiceBtn');
     const geminiCloneStatus = document.getElementById('geminiCloneStatus');
+    const geminiAccentSelect = document.getElementById('geminiAccentSelect');
+    const geminiLockSingleSpeakerToggle = document.getElementById('geminiLockSingleSpeakerToggle');
 
     // =========================================================================
     // BỘ TỪ ĐIỂN PHIÊN ÂM TIẾNG ANH & BỘ TỰ ĐỘNG SOẠN KỊCH BẢN CHO MỌI TRANG PDF
@@ -1044,6 +1205,18 @@
 
     function buildVietnamesePhoneticSpeech(text) {
       let out = (text || '').trim();
+
+      if (Array.isArray(localKnowledge.pronunciations)) {
+        const sortedCustom = [...localKnowledge.pronunciations]
+          .filter(p => p && p.term && p.readAs)
+          .sort((a, b) => b.term.length - a.term.length);
+        for (const item of sortedCustom) {
+          const escaped = item.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const re = new RegExp(`(?<![A-Za-zÀ-ỹ0-9])${escaped}(?![A-Za-zÀ-ỹ0-9])`, 'gi');
+          out = out.replace(re, item.readAs);
+        }
+      }
+
       for (const [pattern, replacement] of ENGLISH_PHONETIC_RULES) {
         out = out.replace(pattern, replacement);
       }
@@ -1056,20 +1229,64 @@
       return out;
     }
 
+    // Sửa triệt để lỗi tách ký tự dấu tiếng Việt khi xuất PDF từ PowerPoint/Canva
+    function repairBrokenVietnameseText(str) {
+      let out = (str || '').normalize('NFC');
+      let fixes = 0;
+
+      const VI_ACCENTED_VOWEL = '[ăâêôơưáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵĂÂÊÔƠƯÁÀẢÃẠẤẦẨẪẬẮẰẲẴẶÉÈẺẼẸẾỀỂỄỆÍÌỈĨỊÓÒỎÕỌỐỒỔỖỘỚỜỞỠỢÚÙỦŨỤỨỪỬỮỰÝỲỶỸỴ]';
+      const VI_ALL_VOWEL = '[aeiouyăâêôơưáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ]';
+      const VI_CONSONANT = '[bcdfghklmnpqrstvwxzđ]';
+
+      const re3 = new RegExp(`([A-Za-zÀ-ỹ]{1,4})\\s+(${VI_ACCENTED_VOWEL})\\s+(${VI_CONSONANT}{1,2})(?=\\s|$|[.,;:!?\\)\\]])`, 'g');
+      out = out.replace(re3, (_, a, b, c) => {
+        fixes++;
+        return `${a}${b}${c}`;
+      });
+
+      const reCoda = new RegExp(`([A-Za-zÀ-ỹ]*${VI_ACCENTED_VOWEL})\\s+(ng|nh|ch|t|n|m|p|c|g|h)(?=\\s|$|[.,;:!?\\)\\]])`, 'g');
+      out = out.replace(reCoda, (_, a, b) => {
+        fixes++;
+        return `${a}${b}`;
+      });
+
+      const reOnset = new RegExp(`(^|[\\s(\\[])([BCDFGHKLMNPQRSTVWXZĐbcdfghklmnpqrstvwxzđ]{1,3})\\s+(${VI_ACCENTED_VOWEL}[a-zà-ỹ]{0,4})(?=\\s|$|[.,;:!?\\)\\]])`, 'g');
+      out = out.replace(reOnset, (_, sp, onset, tail) => {
+        if (onset.length >= 2 && onset === onset.toUpperCase()) return `${sp}${onset} ${tail}`;
+        fixes++;
+        return `${sp}${onset}${tail}`;
+      });
+
+      const reD = new RegExp(`(^|[\\s(\\[])([đĐ])\\s+(${VI_ALL_VOWEL}[a-zà-ỹ]{1,5})(?=\\s|$|[.,;:!?\\)\\]])`, 'g');
+      out = out.replace(reD, (_, sp, dChar, rest) => {
+        fixes++;
+        return `${sp}${dChar}${rest}`;
+      });
+
+      const reDiphthong = new RegExp(`(^|[\\s(\\[])([A-Za-zÀ-ỹ]{1,3})\\s+(ệt|ên|ến|ện|ển|ền|ưỡ|ướ|ườ|ưở|ượ|ươ|iê|iệ|iế|iề|iể|uyệ|uyế|uyề|oạ|oả|oá|oà|uố|uộ|uổ|uồ)(?=\\s|$|[.,;:!?\\)\\]])`, 'g');
+      out = out.replace(reDiphthong, (_, sp, prefix, suf) => {
+        if (new RegExp(VI_ACCENTED_VOWEL).test(prefix) && prefix.length >= 2) return `${sp}${prefix} ${suf}`;
+        fixes++;
+        return `${sp}${prefix}${suf}`;
+      });
+
+      return { text: out, fixes };
+    }
+
     function cleanPdfString(str) {
-      return (str || '')
+      const base = (str || '')
+        .normalize('NFC')
         .replace(/\u00A0/g, ' ')
         .replace(/[•▪◦●■◆▶►]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
+      return repairBrokenVietnameseText(base).text;
     }
 
-    // Tự động nhận diện ngôn ngữ của trang slide ('vi' hoặc 'en')
     function detectSlideLanguage(text) {
       const sample = (text || '').trim();
       if (!sample) return scriptLangMode === 'en' ? 'en' : 'vi';
 
-      // Đếm ký tự có dấu đặc trưng tiếng Việt
       const viStrictMatches = sample.match(/[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/gi) || [];
       const viGeneralMatches = sample.match(/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/gi) || [];
       const words = sample.split(/\s+/).filter(Boolean);
@@ -1078,13 +1295,11 @@
       if (viGeneralMatches.length >= 3) return 'vi';
       if (viStrictMatches.length >= 1 && words.length <= 8) return 'vi';
 
-      // Nếu không có dấu tiếng Việt và có chữ cái Latin -> nhận diện là tiếng Anh
       const latinLetters = (sample.match(/[A-Za-z]/g) || []).length;
       if (latinLetters >= 4) return 'en';
       return 'vi';
     }
 
-    // Lấy ngôn ngữ thực tế sẽ dùng để đọc cho trang slideIdx
     function getEffectiveSlideLang(slideIdx) {
       if (scriptLangMode === 'vi') return 'vi';
       if (scriptLangMode === 'en') return 'en';
@@ -1094,7 +1309,6 @@
       return detectSlideLanguage(slide.rawText || slide.subtitle || '');
     }
 
-    // Lọc bỏ nhãn giao diện nhỏ nằm bên trong ảnh mô phỏng điện thoại
     function filterPhoneMockupNoise(items, pageWidth, pageHeight) {
       if (items.length < 10) return items;
 
@@ -1118,17 +1332,19 @@
       });
     }
 
-    // Trích xuất văn bản trang PDF theo đúng bố cục thị giác (Cột + Cỡ chữ + Thứ tự dòng)
     async function extractStructuredPageText(page) {
       const viewport = page.getViewport({ scale: 1.0 });
       const content = await page.getTextContent();
       let items = (content.items || [])
         .map(item => {
-          const text = (item.str || '').replace(/\s+/g, ' ');
+          const rawStr = (item.str || '').normalize('NFC').replace(/\u00A0/g, ' ');
+          const text = rawStr.replace(/\s+/g, ' ');
           const tx = item.transform || [1, 0, 0, 1, 0, 0];
           const fontSize = Math.hypot(tx[0], tx[1]) || item.height || 10;
           return {
             text,
+            startsWithSpace: /^\s/.test(rawStr),
+            endsWithSpace: /\s$/.test(rawStr),
             x: tx[4] || 0,
             y: tx[5] || 0,
             w: item.width || 0,
@@ -1138,10 +1354,12 @@
         .filter(it => it.text.trim().length > 0);
 
       if (items.length === 0) {
-        return { lines: [], headingLines: [], rawText: '', pageWidth: viewport.width };
+        return { lines: [], headingLines: [], rawText: '', pageWidth: viewport.width, pageHeight: viewport.height, repairedFixes: 0, mockupRemoved: 0 };
       }
 
+      const preFilterCount = items.length;
       items = filterPhoneMockupNoise(items, viewport.width, viewport.height);
+      const mockupRemoved = Math.max(0, preFilterCount - items.length);
 
       items.sort((a, b) => {
         const yDiff = b.y - a.y;
@@ -1182,11 +1400,13 @@
 
       const lines = [];
       let globalMaxFont = 0;
+      let pageRepairedFixes = 0;
 
       for (const g of rawLines) {
         g.items.sort((a, b) => a.x - b.x);
         let lineText = '';
         let prevEndX = null;
+        let prevEndedSpace = false;
         for (const it of g.items) {
           const chunk = it.text.trim();
           if (!chunk) continue;
@@ -1194,11 +1414,30 @@
             lineText = chunk;
           } else {
             const gap = prevEndX !== null ? it.x - prevEndX : 4;
-            lineText += (gap > 1.5 || !/^[,.:;?!)]/.test(chunk)) ? ' ' + chunk : chunk;
+            const isSingleCharGlyph = chunk.length === 1 && /[a-zà-ỹ]/i.test(chunk);
+            const spaceThreshold = Math.max(1.8, it.fontSize * (isSingleCharGlyph ? 0.28 : 0.20));
+            const isPunctuation = /^[,.:;?!)\]}]/.test(chunk);
+            const prevOpenBracket = /[(\[{]$/.test(lineText);
+            const needSpace = !isPunctuation && !prevOpenBracket && (
+              it.startsWithSpace || prevEndedSpace || gap > spaceThreshold
+            );
+            lineText += needSpace ? ' ' + chunk : chunk;
           }
-          prevEndX = it.x + chunk.length * (it.fontSize * 0.45);
+          const itemWidth = it.w > 0 ? it.w : chunk.length * (it.fontSize * 0.52);
+          prevEndX = it.x + itemWidth;
+          prevEndedSpace = it.endsWithSpace;
         }
-        lineText = cleanPdfString(lineText);
+
+        const baseCleaned = lineText
+          .normalize('NFC')
+          .replace(/\u00A0/g, ' ')
+          .replace(/[•▪◦●■◆▶►]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const repaired = repairBrokenVietnameseText(baseCleaned);
+        pageRepairedFixes += repaired.fixes;
+        lineText = repaired.text;
+
         if (!lineText) continue;
         if (/^\d{1,3}$/.test(lineText) && rawLines.length > 2) continue;
 
@@ -1207,26 +1446,12 @@
           text: lineText,
           fontSize: g.maxFont,
           x: g.minX,
+          maxX: g.maxX,
           y: g.y
         });
       }
 
-      const midX = viewport.width * 0.48;
-      const bodyLines = lines.filter(l => l.fontSize < globalMaxFont * 0.85);
-      const leftLines = bodyLines.filter(l => l.x < midX * 0.88);
-      const rightLines = bodyLines.filter(l => l.x >= midX * 0.88);
-
-      let orderedLines;
-      if (leftLines.length >= 2 && rightLines.length >= 2) {
-        const topHeadings = lines
-          .filter(l => l.fontSize >= globalMaxFont * 0.85)
-          .sort((a, b) => b.fontSize - a.fontSize || b.y - a.y);
-        leftLines.sort((a, b) => b.y - a.y);
-        rightLines.sort((a, b) => b.y - a.y);
-        orderedLines = [...topHeadings, ...leftLines, ...rightLines];
-      } else {
-        orderedLines = [...lines].sort((a, b) => b.y - a.y || a.x - b.x);
-      }
+      const orderedLines = orderLinesByVisualBlocks(lines, viewport.width, globalMaxFont);
 
       const headingLines = [...lines]
         .filter(l => l.fontSize >= globalMaxFont * 0.80 && !/^(TÌM HIỂU NGAY|LƯU Ý|Bước\s*\d+|Step\s*\d+)/i.test(l.text))
@@ -1238,8 +1463,142 @@
         lines: orderedLines,
         headingLines,
         rawText: orderedLines.map(l => l.text).join('\n'),
-        pageWidth: viewport.width
+        pageWidth: viewport.width,
+        pageHeight: viewport.height,
+        repairedFixes: pageRepairedFixes,
+        mockupRemoved
       };
+    }
+
+    function orderLinesByVisualBlocks(lines, pageWidth, globalMaxFont) {
+      if (lines.length <= 3) {
+        return [...lines].sort((a, b) => b.y - a.y || a.x - b.x);
+      }
+
+      const topHeadings = lines
+        .filter(l => l.fontSize >= globalMaxFont * 0.85)
+        .sort((a, b) => b.fontSize - a.fontSize || b.y - a.y);
+      const bodyLines = lines.filter(l => l.fontSize < globalMaxFont * 0.85);
+
+      if (bodyLines.length < 4) {
+        return [...topHeadings, ...bodyLines.sort((a, b) => b.y - a.y || a.x - b.x)];
+      }
+
+      const sortedBody = [...bodyLines].sort((a, b) => b.y - a.y || a.x - b.x);
+      const blocks = [];
+
+      for (const line of sortedBody) {
+        let targetBlock = null;
+        for (const blk of blocks) {
+          const yGap = blk.minY - line.y;
+          const maxAllowedYGap = Math.max(22, Math.max(blk.avgFont, line.fontSize) * 2.2);
+          const xAligned = Math.abs(blk.minX - line.x) <= pageWidth * 0.12 ||
+            (line.x <= blk.maxX + pageWidth * 0.04 && (line.maxX || line.x + 60) >= blk.minX - pageWidth * 0.04);
+
+          if (yGap >= -6 && yGap <= maxAllowedYGap && xAligned) {
+            targetBlock = blk;
+            break;
+          }
+        }
+        if (targetBlock) {
+          targetBlock.lines.push(line);
+          targetBlock.minY = Math.min(targetBlock.minY, line.y);
+          targetBlock.maxY = Math.max(targetBlock.maxY, line.y);
+          targetBlock.minX = Math.min(targetBlock.minX, line.x);
+          targetBlock.maxX = Math.max(targetBlock.maxX, line.maxX || line.x + 60);
+        } else {
+          blocks.push({
+            minX: line.x,
+            maxX: line.maxX || line.x + 60,
+            minY: line.y,
+            maxY: line.y,
+            avgFont: line.fontSize,
+            lines: [line]
+          });
+        }
+      }
+
+      blocks.sort((a, b) => {
+        const rowTol = pageWidth * 0.12;
+        if (Math.abs(a.maxY - b.maxY) > rowTol) return b.maxY - a.maxY;
+        return a.minX - b.minX;
+      });
+
+      const flattenedBody = [];
+      for (const blk of blocks) {
+        blk.lines.sort((a, b) => b.y - a.y || a.x - b.x);
+        flattenedBody.push(...blk.lines);
+      }
+
+      return [...topHeadings, ...flattenedBody];
+    }
+
+    function buildCrossPageContext(allPageData) {
+      const total = allPageData.length;
+      const lineFreq = new Map();
+      const recurringNoise = new Set();
+
+      if (total >= 4) {
+        for (const pageData of allPageData) {
+          if (!pageData || !Array.isArray(pageData.lines)) continue;
+          const seenOnPage = new Set();
+          const h = pageData.pageHeight || 600;
+          for (const l of pageData.lines) {
+            const norm = l.text.trim().toLowerCase();
+            if (!norm || norm.length > 48 || seenOnPage.has(norm)) continue;
+            if (/^(bước\s*\d+|step\s*\d+|chờ duyệt|đã duyệt|từ chối|lưu ý|note)/i.test(norm)) continue;
+            const inEdgeZone = l.y > h * 0.87 || l.y < h * 0.13;
+            const looksLikeUiTag = /^(tìm hiểu ngay|confidential|draft|internal|trang chủ|phê duyệt|tin tức|thông báo|menu)$/i.test(norm);
+            if (inEdgeZone || looksLikeUiTag) {
+              seenOnPage.add(norm);
+              lineFreq.set(norm, (lineFreq.get(norm) || 0) + 1);
+            }
+          }
+        }
+        const threshold = Math.max(3, Math.ceil(total * 0.42));
+        for (const [norm, count] of lineFreq.entries()) {
+          if (count >= threshold) recurringNoise.add(norm);
+        }
+      }
+
+      const chapterByPage = new Array(total).fill('');
+      let activeChapter = '';
+      for (let i = 0; i < total; i++) {
+        const pd = allPageData[i];
+        if (!pd || !pd.lines) continue;
+        const cleanLines = pd.lines
+          .map(l => l.text)
+          .filter(t => !recurringNoise.has(t.toLowerCase()) && !/^(TÌM HIỂU NGAY|\d{1,2}:\d{2})$/i.test(t));
+
+        if (i > 0 && cleanLines.length >= 1 && cleanLines.length <= 3 && !/Bước\s*\d+|Step\s*\d+|Thank\s*you/i.test(cleanLines.join(' '))) {
+          const ch = (pd.headingLines?.[0] || cleanLines[0] || '').trim();
+          if (ch.length >= 3 && ch.length <= 65) {
+            activeChapter = ch;
+          }
+        }
+        chapterByPage[i] = activeChapter;
+      }
+
+      return { recurringNoise, chapterByPage };
+    }
+
+    function isNoiseLine(lineText) {
+      const norm = (lineText || '').trim().toLowerCase();
+      if (!norm) return true;
+      if (/^(tìm hiểu ngay|\d{1,2}:\d{2}|click here|learn more)$/i.test(norm)) return true;
+      if (crossPageContext.recurringNoise.has(norm)) return true;
+
+      if (Array.isArray(localKnowledge.noiseKeywords)) {
+        for (const kw of localKnowledge.noiseKeywords) {
+          const k = (kw || '').trim().toLowerCase();
+          if (k && (norm === k || (k.length >= 5 && norm.includes(k)))) return true;
+        }
+      }
+      return false;
+    }
+
+    function pickVaried(options, seed) {
+      return options[Math.abs(seed) % options.length];
     }
 
     function ensureSentencePunctuation(text) {
@@ -1248,17 +1607,22 @@
       return /[.?!]$/.test(cleaned) ? cleaned : `${cleaned}.`;
     }
 
-    // Tự động phân tích nội dung từng trang PDF & tạo kịch bản hướng dẫn từng bước tự nhiên (Hỗ trợ cả Việt & Anh)
     function autoGenerateScriptForPage(pageNum, totalPages, extracted, forcedLang = null) {
-      const lines = (extracted?.lines || []).map(l => l.text).filter(Boolean);
-      const rawText = (extracted?.rawText || '').trim();
+      const rawLines = (extracted?.lines || []).map(l => l.text).filter(Boolean);
+      const lines = rawLines.filter(l => !isNoiseLine(l));
+      const filteredOutCount = Math.max(0, rawLines.length - lines.length);
+      const rawText = lines.join('\n').trim();
       const detectedLang = forcedLang || (scriptLangMode === 'auto' ? detectSlideLanguage(rawText) : scriptLangMode);
+      const style = localKnowledge.style || 'friendly';
+      const activeChapter = crossPageContext.chapterByPage[pageNum - 1] || '';
 
       // ------------------ NHÁNH TIẾNG ANH (ENGLISH) ------------------
       if (detectedLang === 'en') {
         if (lines.length === 0) {
           const title = `Slide ${pageNum} – Visual Illustration`;
-          const subtitle = `Slide ${pageNum} displays a visual illustration for this topic. Please observe the screen details, or click "AI viết lại trang này" to describe the image automatically.`;
+          const subtitle = style === 'concise'
+            ? `Slide ${pageNum} shows a visual reference on screen. Please review the illustrated interface.`
+            : `Slide ${pageNum} displays a visual illustration for this topic. Please observe the screen details, or use AI to read text embedded inside the image.`;
           return {
             id: pageNum,
             title,
@@ -1266,6 +1630,9 @@
             speech: subtitle,
             rawText: '',
             lang: 'en',
+            quality: 'needs_ai',
+            archetype: 'image',
+            filteredOutCount,
             source: 'auto-image'
           };
         }
@@ -1273,7 +1640,9 @@
         const joinedAll = lines.join(' ');
         if (/thank\s*you|questions\s*\?|q\s*&\s*a|the\s*end/i.test(joinedAll) && lines.length <= 4) {
           const title = 'Thank You & Closing';
-          const subtitle = 'Thank you for your attention. We hope this walkthrough helps you complete your tasks smoothly and efficiently!';
+          const subtitle = style === 'formal'
+            ? 'Thank you for your attention. This concludes our instructional overview.'
+            : 'Thank you for your attention. We hope this walkthrough helps you complete your tasks smoothly and efficiently!';
           return {
             id: pageNum,
             title,
@@ -1281,24 +1650,29 @@
             speech: subtitle,
             rawText,
             lang: 'en',
+            quality: 'high',
+            archetype: 'closing',
+            filteredOutCount,
             source: 'auto'
           };
         }
 
-        const filteredLines = lines.filter(l => !/^(\d{1,2}:\d{2})$/i.test(l));
-        let titleCandidate = (extracted.headingLines && extracted.headingLines.length > 0)
-          ? extracted.headingLines.join(' ')
-          : (filteredLines.find(l => !/^Step\s*\d+/i.test(l) && !/^Note\b/i.test(l)) || filteredLines[0] || `Slide ${pageNum}`);
-
-        const shortTitle = titleCandidate.length > 68
-          ? titleCandidate.slice(0, 65).trim() + '...'
-          : titleCandidate;
+        let titleCandidate = (extracted.headingLines || []).filter(h => !isNoiseLine(h)).join(' ');
+        if (!titleCandidate) {
+          titleCandidate = lines.find(l => !/^Step\s*\d+/i.test(l) && !/^Note\b/i.test(l)) || lines[0] || `Slide ${pageNum}`;
+        }
+        const shortTitle = titleCandidate.length > 68 ? titleCandidate.slice(0, 65).trim() + '...' : titleCandidate;
 
         if (pageNum === 1) {
-          const headings = extracted.headingLines || [];
-          const rest = filteredLines.filter(l => !headings.includes(l));
+          const headings = (extracted.headingLines || []).filter(h => !isNoiseLine(h));
+          const rest = lines.filter(l => !headings.includes(l));
           const orderedCover = [...headings, ...rest].join(' ');
-          const subtitle = `Welcome everyone. Let's walk through this guide: ${ensureSentencePunctuation(orderedCover)}`;
+          const intro = style === 'formal'
+            ? 'Welcome to this presentation on'
+            : style === 'concise'
+              ? 'Welcome. Today we cover'
+              : 'Welcome everyone. Let us walk through this guide:';
+          const subtitle = `${intro} ${ensureSentencePunctuation(orderedCover)}`;
           return {
             id: pageNum,
             title: shortTitle,
@@ -1306,18 +1680,21 @@
             speech: subtitle,
             rawText,
             lang: 'en',
+            quality: 'high',
+            archetype: 'cover',
+            filteredOutCount,
             source: 'auto'
           };
         }
 
         const numberedItems = [];
-        for (const line of filteredLines) {
+        for (const line of lines) {
           const m = line.match(/^0?(\d{1,2})[.)\-–:]\s*(.+)$/);
           if (m) numberedItems.push({ num: parseInt(m[1], 10), text: m[2].trim() });
         }
         if (numberedItems.length >= 3) {
           numberedItems.sort((a, b) => a.num - b.num);
-          const listStr = numberedItems.map(it => `Section ${it.num}: ${it.text}`).join('; ');
+          const listStr = numberedItems.map(it => `${it.num}, ${it.text}`).join('; ');
           const subtitle = `${titleCandidate} covers ${numberedItems.length} key sections: ${ensureSentencePunctuation(listStr)}`;
           return {
             id: pageNum,
@@ -1326,12 +1703,15 @@
             speech: subtitle,
             rawText,
             lang: 'en',
+            quality: 'high',
+            archetype: 'toc',
+            filteredOutCount,
             source: 'auto'
           };
         }
 
         const enStepPattern = /Step\s*(\d+)\s*[:.\-–]?\s*([\s\S]*?)(?=Step\s*\d+\s*[:.\-–]?|Note\s*[:.\-–]|Tip\s*[:.\-–]|Important\s*[:.\-–]|$)/gi;
-        const flatText = filteredLines.join(' | ');
+        const flatText = lines.join(' | ');
         const stepsMap = new Map();
         let match;
         while ((match = enStepPattern.exec(flatText)) !== null) {
@@ -1345,7 +1725,7 @@
         const notes = [];
         const otherLines = [];
         const titleLower = titleCandidate.toLowerCase();
-        for (const line of filteredLines) {
+        for (const line of lines) {
           if (/^Step\s*\d+/i.test(line)) continue;
           if (line.toLowerCase() === titleLower || titleLower.includes(line.toLowerCase())) continue;
           if (/^(note|tip|important)\b/i.test(line)) {
@@ -1357,13 +1737,21 @@
         }
 
         const parts = [];
+        let archetype = 'general';
         if (stepsMap.size > 0) {
+          archetype = 'steps';
           const orderedSteps = Array.from(stepsMap.entries()).sort((a, b) => a[0] - b[0]);
+          const isContinuation = orderedSteps[0][0] > 1;
           const contextHint = otherLines.filter(l => l.length > 6).slice(0, 2).join('. ');
-          if (contextHint) {
-            parts.push(`Next is ${titleCandidate}. ${ensureSentencePunctuation(contextHint)}`);
+
+          if (isContinuation) {
+            parts.push(`Continuing with ${titleCandidate}:`);
+          } else if (contextHint) {
+            parts.push(`${titleCandidate}. ${ensureSentencePunctuation(contextHint)}`);
           } else {
-            parts.push(`To complete ${titleCandidate}, follow these steps.`);
+            parts.push(style === 'concise'
+              ? `For ${titleCandidate}:`
+              : `To complete ${titleCandidate}, follow these ${orderedSteps.length} steps.`);
           }
           for (const [stepNo, body] of orderedSteps) {
             parts.push(`Step ${stepNo}: ${ensureSentencePunctuation(body)}`);
@@ -1371,13 +1759,18 @@
           if (notes.length > 0) {
             parts.push(`Please note: ${ensureSentencePunctuation(notes.join('. '))}`);
           }
-        } else if (filteredLines.length <= 3) {
+        } else if (lines.length <= 3) {
+          archetype = 'section_divider';
+          const lead = pickVaried(['Next, let us move to', 'Now let us explore', 'Moving on to'], pageNum);
           const summary = otherLines.length > 0
             ? `${titleCandidate}. ${ensureSentencePunctuation(otherLines.join('. '))}`
             : ensureSentencePunctuation(titleCandidate);
-          parts.push(`Now let's move on to ${summary}`);
+          parts.push(`${lead} ${summary}`);
         } else {
-          parts.push(`In ${titleCandidate}:`);
+          const lead = style === 'concise'
+            ? `${titleCandidate}:`
+            : pickVaried([`Here are the key points for ${titleCandidate}:`, `Let us review ${titleCandidate}:`, `In ${titleCandidate}, note the following:`], pageNum);
+          parts.push(lead);
           parts.push(otherLines.filter(l => l.length > 2).map(l => ensureSentencePunctuation(l)).join(' '));
           if (notes.length > 0) {
             parts.push(`Note: ${ensureSentencePunctuation(notes.join('. '))}`);
@@ -1385,21 +1778,27 @@
         }
 
         const subtitle = cleanPdfString(parts.join(' ').replace(/\.\./g, '.'));
+        const quality = rawText.length < 25 ? 'needs_ai' : (otherLines.length > 10 && stepsMap.size === 0 ? 'medium' : 'high');
         return {
           id: pageNum,
           title: shortTitle,
           subtitle,
-          speech: subtitle, // Giữ nguyên tiếng Anh chuẩn cho giọng đọc English
+          speech: subtitle,
           rawText,
           lang: 'en',
+          quality,
+          archetype,
+          filteredOutCount,
           source: 'auto'
         };
       }
 
-      // ------------------ NHÁNH TIẾNG VIỆT (VIETNAMESE) ------------------
+      // ------------------ NHÁNH TIẾNG VIỆT (VIETNAMESE NÂNG CAO) ------------------
       if (lines.length === 0) {
         const title = `Trang ${pageNum} – Hình ảnh minh họa`;
-        const subtitle = `Trang số ${pageNum} là hình ảnh minh họa trực quan cho nội dung hướng dẫn. Anh chị vui lòng quan sát chi tiết trên màn hình, hoặc bấm "AI viết lại trang này" để hệ thống tự động đọc chữ trong ảnh.`;
+        const subtitle = style === 'concise'
+          ? `Trang ${pageNum} là hình ảnh minh họa giao diện. Mời anh chị quan sát trực tiếp trên màn hình.`
+          : `Trang số ${pageNum} là hình ảnh minh họa trực quan cho nội dung hướng dẫn. Anh chị vui lòng quan sát chi tiết trên màn hình, hoặc bấm "AI viết lại trang này" để hệ thống tự động đọc chữ trong ảnh.`;
         return {
           id: pageNum,
           title,
@@ -1407,6 +1806,9 @@
           speech: buildVietnamesePhoneticSpeech(subtitle),
           rawText: '',
           lang: 'vi',
+          quality: 'needs_ai',
+          archetype: 'image',
+          filteredOutCount,
           source: 'auto-image'
         };
       }
@@ -1415,7 +1817,11 @@
 
       if (/thank\s*you|cảm\s*ơn|kết\s*thúc/i.test(joinedAll) && lines.length <= 4) {
         const title = 'Lời cảm ơn & Kết thúc';
-        const subtitle = 'Cảm ơn anh chị và các bạn đã theo dõi video hướng dẫn. Chúc anh chị thực hiện thao tác nhanh chóng và hiệu quả!';
+        const subtitle = style === 'formal'
+          ? 'Trân trọng cảm ơn quý anh chị đã theo dõi tài liệu hướng dẫn. Kính chúc anh chị thực hiện quy trình chính xác và hiệu quả.'
+          : style === 'concise'
+            ? 'Cảm ơn anh chị đã theo dõi hướng dẫn. Chúc anh chị thao tác thành công!'
+            : 'Cảm ơn anh chị và các bạn đã theo dõi video hướng dẫn. Chúc anh chị thực hiện thao tác thật nhanh chóng và hiệu quả!';
         return {
           id: pageNum,
           title,
@@ -1423,29 +1829,30 @@
           speech: buildVietnamesePhoneticSpeech(subtitle),
           rawText,
           lang: 'vi',
+          quality: 'high',
+          archetype: 'closing',
+          filteredOutCount,
           source: 'auto'
         };
       }
 
-      const filteredNonUiLines = lines.filter(l => !/^(TÌM HIỂU NGAY|\d{1,2}:\d{2})$/i.test(l));
-      let titleCandidate = (extracted.headingLines && extracted.headingLines.length > 0)
-        ? extracted.headingLines.join(' ')
-        : '';
-
+      const validHeadings = (extracted.headingLines || []).filter(h => !isNoiseLine(h));
+      let titleCandidate = validHeadings.join(' ').trim();
       if (!titleCandidate) {
-        const firstGood = filteredNonUiLines.find(l => !/^Bước\s*\d+/i.test(l) && !/^LƯU Ý/i.test(l));
-        titleCandidate = firstGood || filteredNonUiLines[0] || `Trang ${pageNum}`;
+        const firstGood = lines.find(l => !/^Bước\s*\d+/i.test(l) && !/^LƯU Ý/i.test(l) && !/^(đăng ký dành cho|phê duyệt dành cho|xác nhận dành cho)/i.test(l));
+        titleCandidate = firstGood || lines[0] || `Trang ${pageNum}`;
       }
-
-      const shortTitle = titleCandidate.length > 68
-        ? titleCandidate.slice(0, 65).trim() + '...'
-        : titleCandidate;
+      const shortTitle = titleCandidate.length > 68 ? titleCandidate.slice(0, 65).trim() + '...' : titleCandidate;
 
       if (pageNum === 1) {
-        const headings = extracted.headingLines || [];
-        const rest = filteredNonUiLines.filter(l => !headings.includes(l));
-        const orderedCover = [...headings, ...rest].join(' ');
-        const subtitle = `Xin chào anh chị và các bạn. Chào mừng đến với tài liệu: ${ensureSentencePunctuation(orderedCover)}`;
+        const rest = lines.filter(l => !validHeadings.includes(l));
+        const orderedCover = [...validHeadings, ...rest].join(' ');
+        const greeting = style === 'formal'
+          ? 'Kính chào quý anh chị. Chào mừng đến với tài liệu:'
+          : style === 'concise'
+            ? 'Chào mừng anh chị đến với hướng dẫn:'
+            : 'Xin chào anh chị và các bạn. Chào mừng đến với video hướng dẫn:';
+        const subtitle = `${greeting} ${ensureSentencePunctuation(orderedCover)}`;
         return {
           id: pageNum,
           title: shortTitle,
@@ -1453,21 +1860,24 @@
           speech: buildVietnamesePhoneticSpeech(subtitle),
           rawText,
           lang: 'vi',
+          quality: 'high',
+          archetype: 'cover',
+          filteredOutCount,
           source: 'auto'
         };
       }
 
       const numberedItems = [];
-      for (const line of filteredNonUiLines) {
+      for (const line of lines) {
         const m = line.match(/^0?(\d{1,2})[.)\-–:]\s*(.+)$/);
-        if (m) {
-          numberedItems.push({ num: parseInt(m[1], 10), text: m[2].trim() });
-        }
+        if (m) numberedItems.push({ num: parseInt(m[1], 10), text: m[2].trim() });
       }
       if (numberedItems.length >= 3) {
         numberedItems.sort((a, b) => a.num - b.num);
-        const listStr = numberedItems.map(it => `Phần ${it.num}: ${it.text}`).join('; ');
-        const subtitle = `${titleCandidate} gồm ${numberedItems.length} nội dung chính: ${ensureSentencePunctuation(listStr)}`;
+        const listStr = numberedItems.map((it, idx) =>
+          idx === numberedItems.length - 1 ? `và phần ${it.num}: ${it.text}` : `Phần ${it.num}: ${it.text}`
+        ).join('; ');
+        const subtitle = `${titleCandidate} bao gồm ${numberedItems.length} nội dung chính: ${ensureSentencePunctuation(listStr)}`;
         return {
           id: pageNum,
           title: shortTitle,
@@ -1475,32 +1885,33 @@
           speech: buildVietnamesePhoneticSpeech(subtitle),
           rawText,
           lang: 'vi',
+          quality: 'high',
+          archetype: 'toc',
+          filteredOutCount,
           source: 'auto'
         };
       }
 
       const stepPattern = /Bước\s*(\d+)\s*[:.\-–]?\s*([\s\S]*?)(?=Bước\s*\d+\s*[:.\-–]?|LƯU\s*Ý\b|Lưu\s*ý\b|Hiển\s*thị\s*danh\s*sách\s*yêu\s*cầu|Chờ\s*duyệt\b|Đã\s*duyệt\b|Từ\s*chối\b|$)/gi;
-      const flatText = filteredNonUiLines.join(' | ');
+      const flatText = lines.join(' | ');
       const stepsMap = new Map();
       let match;
       while ((match = stepPattern.exec(flatText)) !== null) {
         const stepNo = parseInt(match[1], 10);
-        const stepBody = cleanPdfString(match[2].replace(/\|/g, ', '));
+        const stepBody = cleanPdfString(match[2].replace(/\|/g, ', ').replace(/\s*,\s*$/, ''));
         if (stepBody) {
-          if (stepsMap.has(stepNo)) {
-            stepsMap.set(stepNo, `${stepsMap.get(stepNo)}. ${stepBody}`);
-          } else {
-            stepsMap.set(stepNo, stepBody);
-          }
+          stepsMap.set(stepNo, stepsMap.has(stepNo) ? `${stepsMap.get(stepNo)}. ${stepBody}` : stepBody);
         }
       }
 
       const notes = [];
       const statusItems = [];
+      const roleHints = [];
+      const keyValueItems = [];
       const otherLines = [];
       const titleLower = titleCandidate.toLowerCase();
 
-      for (const line of filteredNonUiLines) {
+      for (const line of lines) {
         if (/^Bước\s*\d+/i.test(line)) continue;
         if (line.toLowerCase() === titleLower || titleLower.includes(line.toLowerCase())) continue;
 
@@ -1513,6 +1924,15 @@
           statusItems.push(line);
           continue;
         }
+        if (/^(đăng ký dành cho|phê duyệt dành cho|xác nhận dành cho|theo dõi đăng ký dành cho|dành cho|áp dụng cho|đối với trường hợp|các cấp quản lý|nhân viên xác nhận)/i.test(line)) {
+          roleHints.push(line);
+          continue;
+        }
+        const kvMatch = line.match(/^([A-Za-zÀ-ỹ0-9\s\-]{2,28})\s*:\s*(.{4,})$/);
+        if (kvMatch && !/^ví dụ/i.test(kvMatch[1])) {
+          keyValueItems.push({ key: kvMatch[1].trim(), val: kvMatch[2].trim() });
+          continue;
+        }
         otherLines.push(line);
       }
 
@@ -1523,11 +1943,11 @@
         const prev = formattedOtherLines[formattedOtherLines.length - 1] || '';
 
         if (/^(USER|PASSWORD)$/i.test(curr) && prev && !/^(USER|PASSWORD)/i.test(prev)) {
-          formattedOtherLines[formattedOtherLines.length - 1] = `Tại mục ${curr.toUpperCase()}: ${prev}`;
+          formattedOtherLines[formattedOtherLines.length - 1] = `Tại mục ${curr.toUpperCase()}, nhập ${prev}`;
           continue;
         }
         if (/^(USER|PASSWORD)$/i.test(curr) && next) {
-          formattedOtherLines.push(`Tại mục ${curr.toUpperCase()}: ${next}`);
+          formattedOtherLines.push(`Tại mục ${curr.toUpperCase()}, nhập ${next}`);
           i++;
           continue;
         }
@@ -1535,18 +1955,40 @@
       }
 
       const parts = [];
+      let archetype = 'general';
 
       if (stepsMap.size > 0) {
         const orderedSteps = Array.from(stepsMap.entries()).sort((a, b) => a[0] - b[0]);
-        const contextHint = formattedOtherLines
-          .filter(l => !/^(lưu ý|ví dụ|đăng ký dành cho|phê duyệt dành cho|xác nhận dành cho)/i.test(l) && l.length > 6)
-          .slice(0, 2)
-          .join('. ');
+        const firstStepNo = orderedSteps[0][0];
+        const isContinuation = firstStepNo > 1;
+        archetype = isContinuation ? 'steps_continuation' : 'steps';
 
-        if (contextHint) {
-          parts.push(`Tiếp theo là phần ${titleCandidate}. ${ensureSentencePunctuation(contextHint)}`);
+        const roleText = roleHints.length > 0 ? roleHints.join('. ') : '';
+        const extraContext = formattedOtherLines.filter(l => l.length > 5 && !/^ví dụ/i.test(l)).slice(0, 2).join('. ');
+
+        if (isContinuation) {
+          const contLead = activeChapter && activeChapter.toLowerCase() !== titleLower
+            ? `Tiếp nối phần ${activeChapter}, chúng ta thực hiện các bước tiếp theo:`
+            : `Tiếp tục các bước tiếp theo của mục ${titleCandidate}:`;
+          parts.push(contLead);
+        } else if (roleText) {
+          const cleanTopic = /^(đăng ký|phê duyệt|xác nhận)/i.test(titleCandidate) ? titleCandidate : `phần ${titleCandidate}`;
+          parts.push(style === 'concise'
+            ? `${cleanTopic} (${roleText}):`
+            : `Trong ${cleanTopic}, ${roleText.charAt(0).toLowerCase() + roleText.slice(1)}. Bạn thực hiện theo ${orderedSteps.length} bước sau.`);
+        } else if (extraContext) {
+          parts.push(`${titleCandidate}. ${ensureSentencePunctuation(extraContext)}`);
         } else {
-          parts.push(`Để thực hiện ${titleCandidate}, bạn làm theo các bước sau.`);
+          const stepLead = style === 'formal'
+            ? `Quy trình thực hiện ${titleCandidate} gồm ${orderedSteps.length} bước như sau:`
+            : style === 'concise'
+              ? `Thao tác ${titleCandidate}:`
+              : pickVaried([
+                  `Để thực hiện ${titleCandidate}, bạn làm theo ${orderedSteps.length} bước sau.`,
+                  `Hướng dẫn thao tác ${titleCandidate} gồm ${orderedSteps.length} bước.`,
+                  `Tiếp theo, để ${titleCandidate}, bạn thực hiện tuần tự các bước:`
+                ], pageNum);
+          parts.push(stepLead);
         }
 
         for (const [stepNo, body] of orderedSteps) {
@@ -1554,23 +1996,69 @@
         }
 
         if (statusItems.length >= 2) {
-          parts.push('Trên màn hình quản lý sẽ hiển thị rõ 3 trạng thái: Chờ duyệt cho các yêu cầu cần xử lý, Đã duyệt cho các yêu cầu đã được phê duyệt, và Từ chối cho các yêu cầu bị từ chối.');
+          parts.push('Màn hình hiển thị rõ 3 nhóm trạng thái: Chờ duyệt cho các phiếu cần xử lý, Đã duyệt cho phiếu đã phê duyệt, và Từ chối cho phiếu không được duyệt.');
         }
 
         if (notes.length > 0) {
           parts.push(`Lưu ý quan trọng: ${ensureSentencePunctuation(notes.join('. '))}`);
         }
-      } else if (filteredNonUiLines.length <= 3) {
-        const summary = formattedOtherLines.length > 0
-          ? `${titleCandidate}. ${ensureSentencePunctuation(formattedOtherLines.join('. '))}`
-          : `${ensureSentencePunctuation(titleCandidate)}`;
-        parts.push(`Tiếp theo, chúng ta cùng chuyển sang mục ${summary}`);
+      } else if (keyValueItems.length >= 3) {
+        archetype = 'feature_list';
+        const lead = style === 'concise'
+          ? `${titleCandidate} gồm các mục chính:`
+          : `Trên ${titleCandidate}, bạn sẽ thấy các chức năng chính sau:`;
+        parts.push(lead);
+        keyValueItems.forEach((item, idx) => {
+          const prefix = idx === keyValueItems.length - 1 ? 'Và ' : '';
+          parts.push(`${prefix}${item.key} để ${ensureSentencePunctuation(item.val.charAt(0).toLowerCase() + item.val.slice(1))}`);
+        });
+        if (notes.length > 0) parts.push(`Lưu ý: ${ensureSentencePunctuation(notes.join('. '))}`);
+      } else if (lines.length <= 3 && formattedOtherLines.length <= 2) {
+        archetype = 'section_divider';
+        const lead = style === 'formal'
+          ? 'Tiếp theo là nội dung'
+          : style === 'concise'
+            ? 'Chuyển sang mục'
+            : pickVaried([
+                'Tiếp theo, chúng ta cùng chuyển sang phần',
+                'Bây giờ, mời bạn tìm hiểu sang nội dung',
+                'Sang phần kế tiếp, chúng ta sẽ đi vào mục'
+              ], pageNum);
+        const bodyDetail = [...roleHints, ...formattedOtherLines].filter(Boolean).join('. ');
+        parts.push(bodyDetail
+          ? `${lead} ${titleCandidate}. ${ensureSentencePunctuation(bodyDetail)}`
+          : `${lead} ${ensureSentencePunctuation(titleCandidate)}`);
       } else {
-        parts.push(`Tại phần ${titleCandidate}:`);
+        const isBenefit = /lợi ích|ưu điểm|tính năng|quyền lợi/i.test(titleCandidate);
+        archetype = isBenefit ? 'benefits' : 'general';
+
+        if (isBenefit) {
+          parts.push(style === 'concise'
+            ? `${titleCandidate} bao gồm:`
+            : `Về ${titleCandidate.toLowerCase()}, hệ thống mang lại những giá trị nổi bật sau:`);
+        } else if (roleHints.length > 0) {
+          parts.push(`${titleCandidate}. ${ensureSentencePunctuation(roleHints.join('. '))}`);
+        } else {
+          const lead = style === 'formal'
+            ? `Nội dung mục ${titleCandidate} như sau:`
+            : style === 'concise'
+              ? `${titleCandidate}:`
+              : pickVaried([
+                  `Trong phần ${titleCandidate}:`,
+                  `Tiếp theo tại mục ${titleCandidate}:`,
+                  `Về ${titleCandidate}, anh chị cần nắm các ý chính sau:`
+                ], pageNum);
+          parts.push(lead);
+        }
+
         const contentSentences = formattedOtherLines
           .filter(l => l.length > 2)
           .map(l => ensureSentencePunctuation(l));
-        parts.push(contentSentences.join(' '));
+        if (contentSentences.length > 0) parts.push(contentSentences.join(' '));
+
+        if (keyValueItems.length > 0) {
+          parts.push(keyValueItems.map(kv => `${kv.key}: ${ensureSentencePunctuation(kv.val)}`).join(' '));
+        }
 
         if (statusItems.length >= 2) {
           parts.push('Hệ thống phân loại rõ danh sách theo các trạng thái Chờ duyệt, Đã duyệt và Từ chối để bạn dễ dàng theo dõi.');
@@ -1581,6 +2069,10 @@
       }
 
       const subtitle = cleanPdfString(parts.join(' ').replace(/\.\./g, '.'));
+      const quality = rawText.length < 25
+        ? 'needs_ai'
+        : (formattedOtherLines.length > 10 && stepsMap.size === 0 && keyValueItems.length === 0 ? 'medium' : 'high');
+
       return {
         id: pageNum,
         title: shortTitle,
@@ -1588,8 +2080,255 @@
         speech: buildVietnamesePhoneticSpeech(subtitle),
         rawText,
         lang: 'vi',
+        quality,
+        archetype,
+        filteredOutCount,
         source: 'auto'
       };
+    }
+
+    // =========================================================================
+    // QUẢN LÝ BỘ NÃO PHÂN TÍCH CỤC BỘ (0 TOKEN) & TỪ ĐIỂN TỰ HỌC
+    // =========================================================================
+    function toggleLocalBrainPanel() {
+      localBrainOpen = !localBrainOpen;
+      if (localBrainBody) localBrainBody.classList.toggle('hidden', !localBrainOpen);
+      if (localBrainChevron) {
+        localBrainChevron.style.transform = localBrainOpen ? 'rotate(90deg)' : 'rotate(0deg)';
+      }
+    }
+
+    function loadLocalKnowledge() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('pdf_studio_local_brain_v1') || '{}');
+        if (saved.style && ['friendly', 'concise', 'formal'].includes(saved.style)) {
+          localKnowledge.style = saved.style;
+        }
+        if (typeof saved.smartAiOnlyNeeded === 'boolean') {
+          localKnowledge.smartAiOnlyNeeded = saved.smartAiOnlyNeeded;
+        }
+        if (Array.isArray(saved.pronunciations)) {
+          localKnowledge.pronunciations = saved.pronunciations;
+        }
+        if (Array.isArray(saved.noiseKeywords)) {
+          localKnowledge.noiseKeywords = saved.noiseKeywords;
+        }
+        if (typeof saved.learnedFromAiCount === 'number') {
+          localKnowledge.learnedFromAiCount = saved.learnedFromAiCount;
+        }
+      } catch (e) {}
+
+      if (localStyleSelect) localStyleSelect.value = localKnowledge.style;
+      if (smartAiTokenSaverToggle) smartAiTokenSaverToggle.checked = localKnowledge.smartAiOnlyNeeded;
+    }
+
+    function saveLocalKnowledge() {
+      if (localStyleSelect) localKnowledge.style = localStyleSelect.value;
+      if (smartAiTokenSaverToggle) localKnowledge.smartAiOnlyNeeded = smartAiTokenSaverToggle.checked;
+      try {
+        localStorage.setItem('pdf_studio_local_brain_v1', JSON.stringify(localKnowledge));
+      } catch (e) {}
+      renderLocalBrainLists();
+    }
+
+    function renderLocalBrainLists() {
+      if (customPronCount) {
+        customPronCount.textContent = `${localKnowledge.pronunciations.length} từ đã học`;
+      }
+      if (customNoiseCount) {
+        customNoiseCount.textContent = `${localKnowledge.noiseKeywords.length} cụm`;
+      }
+
+      if (customPronunciationList) {
+        if (localKnowledge.pronunciations.length === 0) {
+          customPronunciationList.innerHTML = '<span class="text-[11px] text-slate-400 italic">Chưa có từ riêng. Thêm từ viết tắt/tiếng Anh để máy tự nhớ mãi mãi.</span>';
+        } else {
+          customPronunciationList.innerHTML = localKnowledge.pronunciations.map((item, idx) => `
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">
+              <span>${escapeHtml(item.term)} → ${escapeHtml(item.readAs)}</span>
+              <button type="button" onclick="removeCustomPronunciation(${idx})" class="hover:text-rose-600 font-bold ml-0.5 cursor-pointer" title="Xóa">&times;</button>
+            </span>
+          `).join('');
+        }
+      }
+
+      if (customNoiseList) {
+        if (localKnowledge.noiseKeywords.length === 0) {
+          customNoiseList.innerHTML = '<span class="text-[11px] text-slate-400 italic">Hệ thống đã tự lọc chữ lặp ở viền trang &amp; mockup. Bạn có thể thêm cụm logo/slogan riêng.</span>';
+        } else {
+          customNoiseList.innerHTML = localKnowledge.noiseKeywords.map((kw, idx) => `
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-semibold">
+              <span>${escapeHtml(kw)}</span>
+              <button type="button" onclick="removeCustomNoiseKeyword(${idx})" class="hover:text-rose-600 font-bold ml-0.5 cursor-pointer" title="Xóa">&times;</button>
+            </span>
+          `).join('');
+        }
+      }
+
+      updateLocalAnalysisStatsUI();
+    }
+
+    function escapeHtml(str) {
+      return (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function addCustomPronunciation() {
+      const term = (customTermInput?.value || '').trim();
+      const readAs = (customReadAsInput?.value || '').trim();
+      if (!term || !readAs) {
+        showToast('Hãy nhập cả "Từ gốc" và "Cách đọc" để hệ thống ghi nhớ.', 'info');
+        return;
+      }
+      const existingIdx = localKnowledge.pronunciations.findIndex(p => p.term.toLowerCase() === term.toLowerCase());
+      if (existingIdx >= 0) {
+        localKnowledge.pronunciations[existingIdx].readAs = readAs;
+      } else {
+        localKnowledge.pronunciations.unshift({ term, readAs });
+      }
+      customTermInput.value = '';
+      customReadAsInput.value = '';
+      saveLocalKnowledge();
+      if (slides.length > 0) {
+        slides.forEach((s, idx) => {
+          if (getEffectiveSlideLang(idx) === 'vi') {
+            s.speech = buildVietnamesePhoneticSpeech(s.subtitle);
+          }
+        });
+        renderCurrentSlide();
+      }
+      showToast(`Đã học cách đọc mới: "${term}" → "${readAs}" (0 Token)!`, 'success');
+    }
+
+    function removeCustomPronunciation(idx) {
+      localKnowledge.pronunciations.splice(idx, 1);
+      saveLocalKnowledge();
+      if (slides.length > 0) renderCurrentSlide();
+    }
+
+    function addCustomNoiseKeyword() {
+      const kw = (customNoiseInput?.value || '').trim();
+      if (!kw) return;
+      if (!localKnowledge.noiseKeywords.some(k => k.toLowerCase() === kw.toLowerCase())) {
+        localKnowledge.noiseKeywords.unshift(kw);
+      }
+      customNoiseInput.value = '';
+      saveLocalKnowledge();
+      showToast(`Đã thêm "${kw}" vào danh sách lọc nhiễu. Bấm "Phân tích lại toàn bộ (0 Token)" để áp dụng!`, 'success');
+    }
+
+    function removeCustomNoiseKeyword(idx) {
+      localKnowledge.noiseKeywords.splice(idx, 1);
+      saveLocalKnowledge();
+    }
+
+    function onLocalStyleChange() {
+      saveLocalKnowledge();
+      if (slides.length > 0) {
+        reanalyzeAllLocalZeroToken();
+      }
+    }
+
+    function learnPronunciationsFromAiResult(subtitle, speech, lang) {
+      if (lang !== 'vi' || !subtitle || !speech) return 0;
+      const acronyms = subtitle.match(/\b[A-Z]{2,6}\b/g) || [];
+      let learned = 0;
+      for (const word of new Set(acronyms)) {
+        const alreadyBuiltIn = ENGLISH_PHONETIC_RULES.some(([re]) => re.test(word));
+        const alreadyCustom = localKnowledge.pronunciations.some(p => p.term.toLowerCase() === word.toLowerCase());
+        if (alreadyBuiltIn || alreadyCustom) continue;
+        if (!new RegExp(`\\b${word}\\b`).test(speech)) {
+          localKnowledge.learnedFromAiCount++;
+          learned++;
+        }
+      }
+      if (learned > 0) saveLocalKnowledge();
+      return learned;
+    }
+
+    function computeLocalAnalysisStats() {
+      let repaired = 0;
+      let filtered = 0;
+      let high = 0;
+      let needsAi = 0;
+
+      for (const pd of pdfPageStructuredData) {
+        if (pd) {
+          repaired += pd.repairedFixes || 0;
+          filtered += pd.mockupRemoved || 0;
+        }
+      }
+      for (const s of slides) {
+        if (!s) continue;
+        filtered += s.filteredOutCount || 0;
+        if (s.quality === 'needs_ai' || s.quality === 'medium') needsAi++;
+        else high++;
+      }
+
+      localAnalysisStats = { repairedWords: repaired, filteredNoise: filtered, highQuality: high, needsAi };
+      updateLocalAnalysisStatsUI();
+    }
+
+    function updateLocalAnalysisStatsUI() {
+      if (!localBrainStatsBadge || !localQualitySummaryText) return;
+      if (slides.length === 0) {
+        localBrainStatsBadge.textContent = `0 Token • ${localKnowledge.pronunciations.length} từ đã học`;
+        localQualitySummaryText.textContent = 'Chưa có file PDF nào được phân tích';
+        return;
+      }
+
+      const { repairedWords, filteredNoise, highQuality, needsAi } = localAnalysisStats;
+      localBrainStatsBadge.textContent = `0 Token • Sửa ${repairedWords} lỗi dấu • Lọc ${filteredNoise} nhiễu`;
+      localQualitySummaryText.textContent = needsAi > 0
+        ? `Cục bộ đọc rõ ${highQuality}/${slides.length} trang • Chỉ ${needsAi} trang ảnh/phức tạp nên dùng AI`
+        : `Cục bộ đã phân tích rõ cả ${slides.length}/${slides.length} trang (không cần tốn token AI!)`;
+    }
+
+    async function reanalyzeAllLocalZeroToken() {
+      if (slides.length === 0 || pdfPageStructuredData.length === 0) {
+        showToast('Hãy tải file PDF lên trước để phân tích lại.', 'info');
+        return;
+      }
+
+      crossPageContext = buildCrossPageContext(pdfPageStructuredData);
+      const totalPages = pdfPageStructuredData.length;
+      for (let p = 1; p <= totalPages; p++) {
+        slides[p - 1] = autoGenerateScriptForPage(p, totalPages, pdfPageStructuredData[p - 1]);
+      }
+
+      computeLocalAnalysisStats();
+      geminiAudioCache.clear();
+      buildSlideSelector();
+      await renderCurrentSlide();
+      showToast(`Đã phân tích lại toàn bộ ${totalPages} trang bằng bộ não cục bộ (0 Token)!`, 'success');
+    }
+
+    function exportLocalBrainJson() {
+      const blob = new Blob([JSON.stringify(localKnowledge, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      triggerAnchorDownload(url, 'TuDien_PhanTich_PDF_0Token.json');
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      showToast('Đã xuất file từ điển tự học (.json) để chia sẻ cho đồng nghiệp!', 'success');
+    }
+
+    function importLocalBrainJson(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(reader.result);
+          if (data.style && ['friendly', 'concise', 'formal'].includes(data.style)) localKnowledge.style = data.style;
+          if (Array.isArray(data.pronunciations)) localKnowledge.pronunciations = data.pronunciations;
+          if (Array.isArray(data.noiseKeywords)) localKnowledge.noiseKeywords = data.noiseKeywords;
+          if (localStyleSelect) localStyleSelect.value = localKnowledge.style;
+          saveLocalKnowledge();
+          showToast(`Đã nhập thành công ${localKnowledge.pronunciations.length} từ phiên âm & ${localKnowledge.noiseKeywords.length} từ lọc nhiễu!`, 'success');
+        } catch (e) {
+          showToast('File JSON từ điển không hợp lệ.', 'error');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
     }
 
     // =========================================================================
@@ -1651,12 +2390,13 @@
     // XỬ LÝ TẢI & ĐỌC TOÀN BỘ FILE PDF (KHÔNG GIỚI HẠN SỐ TRANG + TỰ SOẠN KỊCH BẢN)
     // =========================================================================
     function triggerPdfUpload() {
+      if (!pdfFileInput) return;
       pdfFileInput.value = '';
       pdfFileInput.click();
     }
 
     pdfFileInput.addEventListener('change', (e) => {
-      const file = e.target.files[0];
+      const file = e.target.files?.[0];
       if (file) handlePdfFile(file);
     });
 
@@ -1677,7 +2417,7 @@
     });
 
     stageWrapper.addEventListener('drop', (e) => {
-      const file = e.dataTransfer.files[0];
+      const file = e.dataTransfer?.files?.[0];
       if (file) handlePdfFile(file);
     });
 
@@ -1730,6 +2470,7 @@
           });
           loadedPdf = await fallbackTask.promise;
         }
+
         const totalPages = loadedPdf.numPages;
 
         pdfDoc = loadedPdf;
@@ -1748,6 +2489,9 @@
           pdfLoadingPct.textContent = `${pct}%`;
         }
 
+        pdfLoadingText.textContent = 'Đang phân tích ngữ cảnh, lọc nhiễu & tối ưu kịch bản (0 Token)...';
+        crossPageContext = buildCrossPageContext(pdfPageStructuredData);
+
         const generatedSlides = [];
         for (let p = 1; p <= totalPages; p++) {
           const extracted = pdfPageStructuredData[p - 1];
@@ -1755,6 +2499,7 @@
         }
 
         slides = generatedSlides;
+        computeLocalAnalysisStats();
         isPdfMode = true;
         currentIndex = 0;
         rangeStart = 1;
@@ -1770,7 +2515,7 @@
         pdfLoadingPct.textContent = '100%';
 
         appTitle.textContent = `${pdfFileName} (${totalPages} trang)`;
-        appSubtitle.textContent = `Đã tự động nhận diện ${totalPages} trang & soạn kịch bản hướng dẫn cho từng trang`;
+        appSubtitle.textContent = `Đã tự động nhận diện ${totalPages} trang & soạn kịch bản hướng dẫn song ngữ Việt - Anh`;
         modeBadge.className = 'inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
         modeDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
         modeText.textContent = `PDF Đã phân tích (${totalPages} trang)`;
@@ -1780,6 +2525,7 @@
         rangeEndInput.disabled = false;
         subtitleInput.disabled = false;
         speechInput.disabled = false;
+        playbackStatus.textContent = 'Sẵn sàng';
 
         syncRangeInputsWithTotal();
         buildSlideSelector();
@@ -1789,7 +2535,10 @@
         preloadAdjacentPdfPages(0);
 
         pdfLoadingOverlay.classList.add('hidden');
-        showToast(`Đã đọc xong ${totalPages} trang và tự động tạo kịch bản hướng dẫn cho toàn bộ tài liệu!`, 'success');
+        const { repairedWords, needsAi } = localAnalysisStats;
+        const extraMsg = repairedWords > 0 ? ` • Đã tự sửa ${repairedWords} từ tách dấu tiếng Việt` : '';
+        const aiHint = needsAi > 0 ? ` • Chỉ ${needsAi} trang ảnh cần AI hỗ trợ` : ' • Đọc rõ 100% không cần tốn token AI';
+        showToast(`Đã phân tích xong ${totalPages} trang (0 Token)${extraMsg}${aiHint}!`, 'success');
       } catch (err) {
         console.error('Lỗi đọc PDF:', err);
         pdfLoadingOverlay.classList.add('hidden');
@@ -1799,8 +2548,17 @@
     }
 
     // =========================================================================
-    // TINH CHỈNH KỊCH BẢN BẰNG GEMINI AI (GEMINI 3 FLASH PREVIEW + VISION)
+    // TINH CHỈNH KỊCH BẢN BẰNG GEMINI AI (LUÂN CHUYỂN MODEL FREE + GỘP 10 TRANG)
     // =========================================================================
+    const GEMINI_TEXT_MODELS = [
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-4-hydrogen',
+      'gemini-3.8-flash',
+      'gemini-3-flash-preview'
+    ];
+    let preferredTextModelIdx = 0;
+
     function ensureGeminiKeyForAiTool() {
       const apiKey = geminiApiKeyInput.value.trim();
       if (!apiKey) {
@@ -1815,16 +2573,53 @@
       return true;
     }
 
-    async function fetchWithExponentialBackoff(url, options, maxRetries = 4) {
-      let delay = 1000;
-      for (let attempt = 0; attempt <= maxRetries; attempt++) {
-        const res = await fetch(url, options);
-        if (res.ok || (res.status !== 429 && res.status < 500) || attempt === maxRetries) {
-          return res;
-        }
-        await new Promise(r => setTimeout(r, delay));
-        delay *= 2;
+    function formatFriendlyGeminiError(rawMsg) {
+      const msg = (rawMsg || '').trim();
+      if (/quota|resource_exhausted|rate.?limit|exceeded/i.test(msg)) {
+        const retryMatch = msg.match(/retry\s+in\s+([0-9hms.]+)/i);
+        const waitNote = retryMatch ? ` (cấp lại sau ~${retryMatch[1]})` : '';
+        return `Tài khoản Gemini Free Tier đã hết lượt gọi AI hôm nay trên các mô hình${waitNote}. Bạn vẫn dùng được kịch bản tự động phân tích từ PDF, giọng đọc trình duyệt và xuất MP4 bình thường!`;
       }
+      return msg || 'Lỗi kết nối Gemini API.';
+    }
+
+    async function requestGeminiJsonWithFallback(apiKey, payload) {
+      let lastErr = null;
+      const totalModels = GEMINI_TEXT_MODELS.length;
+
+      for (let offset = 0; offset < totalModels; offset++) {
+        const idx = (preferredTextModelIdx + offset) % totalModels;
+        const modelName = GEMINI_TEXT_MODELS[idx];
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+        try {
+          const res = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json().catch(() => ({}));
+
+          if (res.ok) {
+            preferredTextModelIdx = idx;
+            const jsonText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!jsonText) throw new Error('Gemini không trả về dữ liệu kịch bản.');
+            return { parsed: JSON.parse(jsonText), modelName };
+          }
+
+          const rawMsg = data?.error?.message || `HTTP ${res.status}`;
+          lastErr = new Error(rawMsg);
+
+          if ([429, 404, 403, 400, 500, 503].includes(res.status)) {
+            continue;
+          }
+          throw lastErr;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+
+      throw new Error(formatFriendlyGeminiError(lastErr?.message));
     }
 
     async function callGeminiScriptRefiner(slideIdx) {
@@ -1832,8 +2627,6 @@
       if (!apiKey) {
         throw new Error('Chưa nhập Gemini API Key.');
       }
-
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${encodeURIComponent(apiKey)}`;
 
       const pageNum = slideIdx + 1;
       const total = slides.length;
@@ -1845,13 +2638,13 @@
 Task: Based on slide ${pageNum}/${total}, write a clear, warm, step-by-step English narration (2–4 concise, natural sentences).
 Rules:
 1. "title": Concise slide title (<= 60 characters).
-2. "subtitle": Clean English narration text displayed on screen. If there are numbered steps (Step 1, Step 2...), keep them in ascending order.
-3. "speech": Natural spoken English text optimized for text-to-speech (no weird symbols, smooth punctuation).`
+2. "subtitle": Clean English narration text displayed on screen. Keep numbered steps in ascending order.
+3. "speech": Natural spoken English text optimized for text-to-speech.`
         : `Bạn là biên tập viên kịch bản đào tạo doanh nghiệp tiếng Việt chuyên nghiệp.
-Nhiệm vụ: Từ nội dung trang slide số ${pageNum}/${total}, hãy viết lời thuyết minh hướng dẫn từng bước thật tự nhiên, nhẹ nhàng, mạch lạc, dễ nghe (tối đa 2-4 câu ngắn gọn).
+Nhiệm vụ: Từ nội dung trang slide số ${pageNum}/${total}, hãy viết lời thuyết minh hướng dẫn từng bước thật tự nhiên, nhẹ nhàng, mạch lạc, dễ nghe (tối đa 2-4 câu ngắn gọn). Sửa luôn lỗi dính hoặc tách chữ tiếng Việt nếu có (VD: "Phê duy ệ t" -> "Phê duyệt").
 Quy tắc bắt buộc:
 1. "title": Tiêu đề ngắn gọn của trang (<= 60 ký tự).
-2. "subtitle": Phụ đề tiếng Việt giữ nguyên chính tả tiếng Anh chuẩn (VD: HRIS, Mobile App, QR code, Menu, GPS, Check in, File, Tab...). Nếu có các bước (Bước 1, Bước 2...) phải sắp xếp đúng thứ tự từ nhỏ đến lớn.
+2. "subtitle": Phụ đề tiếng Việt giữ nguyên chính tả tiếng Anh chuẩn (VD: HRIS, Mobile App, QR code, Menu, GPS, Check in, File, Tab...). Sắp xếp đúng thứ tự Bước 1, Bước 2...
 3. "speech": Bản phiên âm giọng đọc tiếng Việt để bộ đọc TTS phát âm chuẩn các từ tiếng Anh (VD: HRIS -> Hát Rờ I Ét, Mobile App -> Mô bai Áp, Menu -> Me niu, GPS -> Di Pi Ét, QR code -> Qui A cốt, File -> Phai, Tab -> Táp, Admin -> Át min, HR -> Hát Rờ), thay dấu ";" bằng dấu ".", không dùng ký hiệu đặc biệt.`;
 
       const userParts = [{
@@ -1893,29 +2686,61 @@ Quy tắc bắt buộc:
         }
       };
 
-      const res = await fetchWithExponentialBackoff(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error?.message || `HTTP ${res.status}`);
-      }
-
-      const jsonText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!jsonText) throw new Error('Gemini không trả về dữ liệu kịch bản.');
-
-      const parsed = JSON.parse(jsonText);
+      const { parsed, modelName } = await requestGeminiJsonWithFallback(apiKey, payload);
       const cleanSub = (parsed.subtitle || slides[slideIdx].subtitle).trim();
       return {
         title: (parsed.title || slides[slideIdx].title || `Trang ${pageNum}`).trim(),
         subtitle: cleanSub,
         speech: targetLang === 'en'
           ? (parsed.speech || cleanSub).trim()
-          : (parsed.speech || buildVietnamesePhoneticSpeech(cleanSub)).trim()
+          : (parsed.speech || buildVietnamesePhoneticSpeech(cleanSub)).trim(),
+        modelName
       };
+    }
+
+    async function callGeminiBatchScriptRefiner(slideIndices) {
+      const apiKey = geminiApiKeyInput.value.trim();
+      const total = slides.length;
+      const itemsText = slideIndices.map((idx) => {
+        const lang = getEffectiveSlideLang(idx);
+        const raw = (slides[idx]?.rawText || slides[idx]?.subtitle || '').trim();
+        return `--- PAGE ${idx + 1}/${total} (lang=${lang}) ---\n${raw}`;
+      }).join('\n\n');
+
+      const systemPrompt = `Bạn là biên tập viên kịch bản đào tạo doanh nghiệp song ngữ Việt - Anh chuyên nghiệp.
+Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần tử tương ứng trong mảng JSON theo pageNumber:
+- Nếu lang=vi: viết lời dẫn tiếng Việt tự nhiên, nhẹ nhàng (2-4 câu), sửa lỗi tách chữ dấu PDF nếu có (VD: "duy ệ t" -> "duyệt"); "subtitle" giữ chính tả tiếng Anh chuẩn; "speech" phiên âm từ tiếng Anh cho TTS tiếng Việt (HRIS -> Hát Rờ I Ét, Menu -> Me niu, GPS -> Di Pi Ét, App -> Áp, Tab -> Táp, File -> Phai...).
+- Nếu lang=en: viết lời dẫn tiếng Anh tự nhiên, rõ ràng (2-4 câu); "subtitle" và "speech" cùng bằng tiếng Anh chuẩn.`;
+
+      const payload = {
+        contents: [{ role: 'user', parts: [{ text: `Hãy soạn kịch bản thuyết minh cho các trang sau:\n\n${itemsText}` }] }],
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              pages: {
+                type: 'ARRAY',
+                items: {
+                  type: 'OBJECT',
+                  properties: {
+                    pageNumber: { type: 'INTEGER' },
+                    title: { type: 'STRING' },
+                    subtitle: { type: 'STRING' },
+                    speech: { type: 'STRING' }
+                  },
+                  required: ['pageNumber', 'title', 'subtitle', 'speech']
+                }
+              }
+            },
+            required: ['pages']
+          }
+        }
+      };
+
+      const { parsed, modelName } = await requestGeminiJsonWithFallback(apiKey, payload);
+      return { pages: parsed.pages || [], modelName };
     }
 
     async function aiRefineCurrentSlide() {
@@ -1936,11 +2761,14 @@ Quy tắc bắt buộc:
         slides[idx].title = refined.title;
         slides[idx].subtitle = refined.subtitle;
         slides[idx].speech = refined.speech;
+        slides[idx].quality = 'high';
         slides[idx].source = 'ai';
+        learnPronunciationsFromAiResult(refined.subtitle, refined.speech, getEffectiveSlideLang(idx));
+        computeLocalAnalysisStats();
         geminiAudioCache.clear();
         buildSlideSelector();
         await renderCurrentSlide();
-        showToast(`Gemini AI đã viết lại kịch bản mượt mà cho Trang ${idx + 1}!`, 'success');
+        showToast(`Gemini AI (${refined.modelName}) đã viết lại kịch bản cho Trang ${idx + 1}!`, 'success');
       } catch (err) {
         showToast(`Lỗi AI viết kịch bản: ${err.message}`, 'error');
       } finally {
@@ -1963,48 +2791,92 @@ Quy tắc bắt buộc:
       if (!ensureGeminiKeyForAiTool()) return;
 
       const { startIdx, endIdx } = getRangeBounds();
-      const totalToProcess = endIdx - startIdx + 1;
+      const onlyNeeded = smartAiTokenSaverToggle ? smartAiTokenSaverToggle.checked : true;
+
+      const textIndices = [];
+      const imageIndices = [];
+      for (let i = startIdx; i <= endIdx; i++) {
+        const sl = slides[i];
+        if (!sl) continue;
+        if (onlyNeeded && sl.quality === 'high' && sl.source !== 'auto-image') {
+          continue;
+        }
+        const rawLen = (sl.rawText || '').trim().length;
+        if (rawLen >= 25) textIndices.push(i);
+        else imageIndices.push(i);
+      }
+
+      const totalToProcess = textIndices.length + imageIndices.length;
+      if (totalToProcess === 0) {
+        showToast(`Bộ phân tích cục bộ đã đọc rõ toàn bộ Trang ${startIdx + 1}–${endIdx + 1} (tiết kiệm 100% token)! Mở "Bộ não phân tích cục bộ" để tắt chế độ tiết kiệm nếu vẫn muốn AI viết lại tất cả.`, 'success');
+        return;
+      }
+
       isAiBatchRunning = true;
       aiBatchAbort = false;
       aiRefineAllLabel.textContent = 'Dừng AI soạn';
       aiBatchProgressBox.classList.remove('hidden');
 
       let doneCount = 0;
-      let errCount = 0;
 
-      for (let i = startIdx; i <= endIdx; i++) {
-        if (aiBatchAbort) break;
+      try {
+        const BATCH_SIZE = 10;
+        for (let b = 0; b < textIndices.length; b += BATCH_SIZE) {
+          if (aiBatchAbort) break;
+          const chunk = textIndices.slice(b, b + BATCH_SIZE);
+          const firstP = chunk[0] + 1;
+          const lastP = chunk[chunk.length - 1] + 1;
 
-        aiBatchProgressText.textContent = `Gemini AI đang viết kịch bản Trang ${i + 1} / ${endIdx + 1} (${doneCount}/${totalToProcess})...`;
-        aiBatchProgressBar.style.width = `${Math.round((doneCount / totalToProcess) * 100)}%`;
+          aiBatchProgressText.textContent = `Gemini AI đang gộp soạn Trang ${firstP}–${lastP} trong 1 lượt gọi (${doneCount}/${totalToProcess})...`;
+          aiBatchProgressBar.style.width = `${Math.round((doneCount / totalToProcess) * 100)}%`;
 
-        try {
-          const refined = await callGeminiScriptRefiner(i);
-          slides[i].title = refined.title;
-          slides[i].subtitle = refined.subtitle;
-          slides[i].speech = refined.speech;
-          slides[i].source = 'ai';
-          doneCount++;
+          const { pages } = await callGeminiBatchScriptRefiner(chunk);
+          for (const item of pages) {
+            const idx = (item.pageNumber || 0) - 1;
+            if (idx >= startIdx && idx <= endIdx && slides[idx]) {
+              const lang = getEffectiveSlideLang(idx);
+              const cleanSub = (item.subtitle || slides[idx].subtitle).trim();
+              slides[idx].title = (item.title || slides[idx].title).trim();
+              slides[idx].subtitle = cleanSub;
+              slides[idx].speech = lang === 'en'
+                ? (item.speech || cleanSub).trim()
+                : (item.speech || buildVietnamesePhoneticSpeech(cleanSub)).trim();
+              slides[idx].quality = 'high';
+              slides[idx].source = 'ai';
+            }
+          }
+          doneCount += chunk.length;
 
-          if (i === currentIndex) {
-            subtitleDisplay.textContent = slides[i].subtitle;
-            subtitleInput.value = slides[i].subtitle;
-            speechInput.value = slides[i].speech;
+          if (chunk.includes(currentIndex)) {
+            subtitleDisplay.textContent = slides[currentIndex].subtitle;
+            subtitleInput.value = slides[currentIndex].subtitle;
+            speechInput.value = slides[currentIndex].speech;
             updateScriptSourceBadge();
           }
-        } catch (err) {
-          errCount++;
-          if (errCount >= 3) {
-            showToast(`Dừng hàng loạt do lỗi API: ${err.message}`, 'error');
-            break;
-          }
         }
+
+        for (const idx of imageIndices) {
+          if (aiBatchAbort) break;
+          aiBatchProgressText.textContent = `Gemini AI đang đọc hình ảnh Trang ${idx + 1} (${doneCount}/${totalToProcess})...`;
+          aiBatchProgressBar.style.width = `${Math.round((doneCount / totalToProcess) * 100)}%`;
+
+          const refined = await callGeminiScriptRefiner(idx);
+          slides[idx].title = refined.title;
+          slides[idx].subtitle = refined.subtitle;
+          slides[idx].speech = refined.speech;
+          slides[idx].quality = 'high';
+          slides[idx].source = 'ai';
+          doneCount++;
+        }
+      } catch (err) {
+        showToast(err.message, 'error');
       }
 
       isAiBatchRunning = false;
       aiBatchAbort = false;
       aiRefineAllLabel.textContent = 'AI tinh chỉnh toàn bộ';
       aiBatchProgressBox.classList.add('hidden');
+      computeLocalAnalysisStats();
       geminiAudioCache.clear();
       buildSlideSelector();
       await renderCurrentSlide();
@@ -2164,7 +3036,6 @@ Quy tắc bắt buộc:
         englishVoiceRow.classList.toggle('hidden', scriptLangMode === 'vi');
       }
 
-      // Cập nhật lại kịch bản cho các trang tự động khi người dùng đổi chế độ ngôn ngữ
       if (slides.length > 0 && pdfPageStructuredData.length === slides.length) {
         for (let i = 0; i < slides.length; i++) {
           if (slides[i].source === 'auto' || slides[i].source === 'auto-image') {
@@ -2390,6 +3261,10 @@ Quy tắc bắt buộc:
         if (saved.studioVoice) geminiStudioVoiceSelect.value = saved.studioVoice;
         if (saved.voiceId) geminiVoiceIdInput.value = saved.voiceId;
         if (saved.style) geminiStyleInput.value = saved.style;
+        if (saved.accent && geminiAccentSelect) geminiAccentSelect.value = saved.accent;
+        if (typeof saved.lockSingleSpeaker === 'boolean' && geminiLockSingleSpeakerToggle) {
+          geminiLockSingleSpeakerToggle.checked = saved.lockSingleSpeaker;
+        }
         if (saved.mode === 'clone') setGeminiVoiceMode('clone');
       } catch (e) {
         // Bỏ qua nếu localStorage bị chặn
@@ -2398,6 +3273,8 @@ Quy tắc bắt buộc:
 
     function saveGeminiConfig() {
       geminiAudioCache.clear();
+      geminiSessionInteractionId = null;
+      geminiSessionSignature = '';
       try {
         localStorage.setItem('hris_gemini38_cfg', JSON.stringify({
           apiKey: geminiApiKeyInput.value.trim(),
@@ -2405,6 +3282,8 @@ Quy tắc bắt buộc:
           studioVoice: geminiStudioVoiceSelect.value,
           voiceId: geminiVoiceIdInput.value.trim(),
           style: geminiStyleInput.value.trim(),
+          accent: geminiAccentSelect ? geminiAccentSelect.value : 'north',
+          lockSingleSpeaker: geminiLockSingleSpeakerToggle ? geminiLockSingleSpeakerToggle.checked : true,
           mode: geminiVoiceMode
         }));
       } catch (e) {
@@ -2412,7 +3291,7 @@ Quy tắc bắt buộc:
       }
     }
 
-    // Chuyển đổi bất kỳ file audio/ghi âm nào sang WAV 24kHz mono 16-bit base64 chuẩn Gemini Voice Replication
+    // Chuyển đổi bất kỳ file audio/ghi âm nào sang WAV 24kHz mono 16-bit base64
     async function convertBlobToWav24kMonoBase64(blob) {
       const arrayBuffer = await blob.arrayBuffer();
       const tempCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -2462,6 +3341,69 @@ Quy tắc bắt buộc:
         binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
       }
       return { base64: btoa(binary), duration: decoded.duration };
+    }
+
+    // Chuyển dữ liệu raw PCM 16-bit base64 (từ Gemini 2.5 TTS) sang Blob WAV phát được trên trình duyệt
+    function pcm16Base64ToWavBlob(base64Pcm, sampleRate = 24000) {
+      const binStr = atob(base64Pcm);
+      const pcmBytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) {
+        pcmBytes[i] = binStr.charCodeAt(i);
+      }
+
+      const wavBuffer = new ArrayBuffer(44 + pcmBytes.length);
+      const view = new DataView(wavBuffer);
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + pcmBytes.length, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, pcmBytes.length, true);
+
+      new Uint8Array(wavBuffer, 44).set(pcmBytes);
+      return new Blob([wavBuffer], { type: 'audio/wav' });
+    }
+
+    function ensureGeminiAudioElement() {
+      if (!geminiAudioEl) {
+        geminiAudioEl = new Audio();
+        geminiAudioEl.crossOrigin = 'anonymous';
+      }
+      return geminiAudioEl;
+    }
+
+    function extractAudioFromGeminiInteraction(data) {
+      if (data?.output_audio?.data) {
+        return {
+          data: data.output_audio.data,
+          mimeType: data.output_audio.mime_type || 'audio/wav'
+        };
+      }
+      if (Array.isArray(data?.steps)) {
+        for (let i = data.steps.length - 1; i >= 0; i--) {
+          const step = data.steps[i];
+          if (step?.type === 'model_output' && Array.isArray(step.content)) {
+            for (let j = step.content.length - 1; j >= 0; j--) {
+              const c = step.content[j];
+              if (c?.type === 'audio' && c?.data) {
+                return { data: c.data, mimeType: c.mime_type || 'audio/wav' };
+              }
+            }
+          }
+        }
+      }
+      return null;
     }
 
     async function handleCloneAudioFile(event, target) {
@@ -2606,100 +3548,112 @@ Quy tắc bắt buộc:
       }
     }
 
-    function ensureGeminiAudioElement() {
-      if (!geminiAudioEl) {
-        geminiAudioEl = new Audio();
-        geminiAudioEl.crossOrigin = 'anonymous';
+    // Xây dựng chỉ đạo phong cách & vùng giọng khóa chặt 1 người nói duy nhất
+    function buildLockedGeminiStyle(baseStyle, lang) {
+      const cleanBase = (baseStyle || 'warm, gentle, clear corporate training narrator, natural pacing').trim();
+      if (lang === 'en') {
+        const enBase = cleanBase.replace(/vietnamese/gi, 'English');
+        return `Single consistent native English speaker, steady pitch, identical vocal timbre and pacing across every turn. ${enBase}`;
       }
-      return geminiAudioEl;
+      const accent = geminiAccentSelect ? geminiAccentSelect.value : 'north';
+      let accentLock = 'Single consistent Vietnamese speaker, steady pitch, identical vocal timbre and pacing across every turn.';
+      if (accent === 'north') {
+        accentLock = 'Single consistent speaker, standard Northern Vietnamese accent (Hanoi accent), steady pitch, identical vocal timbre and pacing across every turn.';
+      } else if (accent === 'south') {
+        accentLock = 'Single consistent speaker, gentle Southern Vietnamese accent (Saigon accent), steady pitch, identical vocal timbre and pacing across every turn.';
+      }
+      return `${accentLock} ${cleanBase}`;
     }
 
-    function extractAudioFromGeminiInteraction(data) {
-      if (data?.output_audio?.data) {
-        return {
-          data: data.output_audio.data,
-          mimeType: data.output_audio.mime_type || 'audio/wav'
-        };
+    // Chuẩn hóa nhẹ các mã viết tắt/số đặc biệt để Gemini 3.8 không nhảy sang giọng Mỹ giữa câu tiếng Việt
+    function prepareGeminiVietnameseText(slide) {
+      let text = (slide?.subtitle || slide?.speech || '').trim();
+      const safeRules = [
+        [/\bHRIS\.VN\b/gi, 'Hát Rờ I Ét chấm Vê En'],
+        [/\bHRIS\b/gi, 'Hát Rờ I Ét'],
+        [/\bQR\s*code\b/gi, 'Qui A cốt'],
+        [/\bQR\b/g, 'Qui A'],
+        [/\bGPS\b/gi, 'Di Pi Ét'],
+        [/\bPASSWORD\b/gi, 'Pát uốt'],
+        [/\bUSER\b/gi, 'Diu dơ'],
+        [/\bHR\b/g, 'Hát Rờ'],
+        [/\bOT\b/g, 'Ô Tê'],
+        [/\bKPI\b/g, 'Ca Pê I'],
+        [/\bSOP\b/g, 'Ét Ô Pê'],
+        [/\bOTP\b/g, 'Ô Tê Pê'],
+        [/\bapi@@2026\b/gi, 'A Pê I, a còng, a còng, hai không hai sáu'],
+        [/\b0\d{3,}\b/g, (m) => m.split('').map(d => ({
+          '0': 'không', '1': 'một', '2': 'hai', '3': 'ba', '4': 'bốn',
+          '5': 'năm', '6': 'sáu', '7': 'bảy', '8': 'tám', '9': 'chín'
+        }[d] || d)).join(' ')]
+      ];
+      for (const [re, rep] of safeRules) {
+        text = text.replace(re, rep);
       }
-      if (Array.isArray(data?.steps)) {
-        for (let i = data.steps.length - 1; i >= 0; i--) {
-          const step = data.steps[i];
-          if (step?.type === 'model_output' && Array.isArray(step.content)) {
-            for (let j = step.content.length - 1; j >= 0; j--) {
-              const c = step.content[j];
-              if (c?.type === 'audio' && c?.data) {
-                return { data: c.data, mimeType: c.mime_type || 'audio/wav' };
-              }
-            }
-          }
+      return text;
+    }
+
+    // Gọi Gemini 3.8 TTS qua Interactions API (v1beta/interactions) có khóa speaker & nối mạch phiên đọc
+    async function requestGemini38Interactions(apiKey, model, text, activeVoice, lockedStyle, sessionSig, lockSingleSpeaker) {
+      const useChaining = Boolean(lockSingleSpeaker && geminiSessionInteractionId && geminiSessionSignature === sessionSig);
+      const bodyPayload = {
+        model,
+        input: [{
+          type: 'user_input',
+          content: [{
+            type: 'text',
+            text,
+            annotations: [{
+              type: 'speech_metadata',
+              speaker: 'Narrator',
+              style: lockedStyle
+            }]
+          }]
+        }],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [{ voice: activeVoice }]
         }
-      }
-      return null;
-    }
-
-    // Chuyển đổi raw signed PCM 16-bit (audio/L16) từ gemini-2.5-flash-preview-tts sang file WAV phát trực tiếp
-    function pcm16Base64ToWavBlob(base64Pcm, sampleRate = 24000) {
-      const binStr = atob(base64Pcm);
-      const pcmBytes = new Uint8Array(binStr.length);
-      for (let i = 0; i < binStr.length; i++) pcmBytes[i] = binStr.charCodeAt(i);
-
-      const wavBuffer = new ArrayBuffer(44 + pcmBytes.length);
-      const view = new DataView(wavBuffer);
-      const writeStr = (offset, str) => {
-        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
       };
 
-      writeStr(0, 'RIFF');
-      view.setUint32(4, 36 + pcmBytes.length, true);
-      writeStr(8, 'WAVE');
-      writeStr(12, 'fmt ');
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true);
-      view.setUint16(22, 1, true);
-      view.setUint32(24, sampleRate, true);
-      view.setUint32(28, sampleRate * 2, true);
-      view.setUint16(32, 2, true);
-      view.setUint16(34, 16, true);
-      writeStr(36, 'data');
-      view.setUint32(40, pcmBytes.length, true);
+      if (useChaining) {
+        bodyPayload.previous_interaction_id = geminiSessionInteractionId;
+      }
 
-      new Uint8Array(wavBuffer, 44).set(pcmBytes);
-      return new Blob([wavBuffer], { type: 'audio/wav' });
-    }
-
-    // Gọi Gemini 3.8 TTS qua Interactions API (v1beta/interactions)
-    async function requestGemini38Interactions(apiKey, model, text, activeVoice, style) {
-      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      let res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-goog-api-key': apiKey
         },
-        body: JSON.stringify({
-          model,
-          input: [{
-            type: 'user_input',
-            content: [{
-              type: 'text',
-              text,
-              annotations: [{
-                type: 'speech_metadata',
-                style
-              }]
-            }]
-          }],
-          response_format: { type: 'audio' },
-          generation_config: {
-            speech_config: [{ voice: activeVoice }]
-          }
-        })
+        body: JSON.stringify(bodyPayload)
       });
 
-      const data = await res.json().catch(() => ({}));
+      let data = await res.json().catch(() => ({}));
+
+      if (!res.ok && useChaining && (res.status === 400 || res.status === 404)) {
+        geminiSessionInteractionId = null;
+        delete bodyPayload.previous_interaction_id;
+        res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+          },
+          body: JSON.stringify(bodyPayload)
+        });
+        data = await res.json().catch(() => ({}));
+      }
+
       if (!res.ok) {
         const err = new Error(data?.error?.message || `HTTP ${res.status}`);
         err.status = res.status;
         throw err;
+      }
+
+      if (data?.id && lockSingleSpeaker) {
+        geminiSessionInteractionId = data.id;
+        geminiSessionSignature = sessionSig;
       }
 
       const audioBlock = extractAudioFromGeminiInteraction(data);
@@ -2777,8 +3731,8 @@ Quy tắc bắt buộc:
         saveGeminiConfig();
       }
       if (geminiQuotaBanner) geminiQuotaBanner.classList.add('hidden');
-      geminiCloneStatus.textContent = `Đã chuyển sang mô hình ${modelName}. Đang sẵn sàng đọc lại!`;
-      showToast(`Đã đổi sang ${modelName}. Bạn có thể bấm Nghe thử hoặc Phát ngay!`, 'success');
+      geminiCloneStatus.textContent = `Đã chuyển đồng bộ toàn bộ sang mô hình ${modelName}. Sẵn sàng đọc lại!`;
+      showToast(`Đã đổi sang ${modelName} và xóa cache cũ để giữ đồng nhất 1 giọng!`, 'success');
     }
 
     async function synthesizeWithGemini38(text, cacheKey, lang = 'vi') {
@@ -2799,25 +3753,23 @@ Quy tắc bắt buộc:
       if (geminiQuotaBanner) geminiQuotaBanner.classList.add('hidden');
 
       const primaryModel = geminiModelSelect.value || 'gemini-3.8-flash-lite-tts';
-      let style = geminiStyleInput.value.trim() || 'warm, gentle, clear corporate training narrator, natural pacing';
-      if (lang === 'en' && /vietnamese/i.test(style)) {
-        style = style.replace(/vietnamese/gi, 'natural English');
-      }
-      const fullKey = `${cacheKey}|${lang}|${primaryModel}|${activeVoice}|${style}|${text}`;
+      const lockSingleSpeaker = geminiLockSingleSpeakerToggle ? geminiLockSingleSpeakerToggle.checked : true;
+      const baseStyle = geminiStyleInput.value.trim() || 'warm, gentle, clear corporate training narrator, natural pacing';
+      const lockedStyle = buildLockedGeminiStyle(baseStyle, lang);
+      const sessionSig = `${primaryModel}|${activeVoice}|${lockedStyle}|${lang}`;
+      const fullKey = `${cacheKey}|${sessionSig}|${text}`;
 
       if (geminiAudioCache.has(fullKey)) {
         return geminiAudioCache.get(fullKey);
       }
 
-      // Giữ nhịp nghỉ tối thiểu 2.2s giữa các lượt gọi mới để tránh chạm giới hạn RPM của Free Tier
       const elapsedSinceLast = Date.now() - lastGeminiTtsCallTs;
       if (lastGeminiTtsCallTs > 0 && elapsedSinceLast < 2200) {
         await new Promise(r => setTimeout(r, 2200 - elapsedSinceLast));
       }
 
-      // Xây dựng chuỗi mô hình tự động dự phòng cho chế độ Giọng Studio miễn phí
-      const candidateModels = geminiVoiceMode === 'clone'
-        ? [primaryModel === 'gemini-2.5-flash-preview-tts' ? 'gemini-3.8-flash-lite-tts' : primaryModel]
+      const candidateModels = (geminiVoiceMode === 'clone' || lockSingleSpeaker)
+        ? [geminiVoiceMode === 'clone' && primaryModel === 'gemini-2.5-flash-preview-tts' ? 'gemini-3.8-flash-lite-tts' : primaryModel]
         : Array.from(new Set([
             primaryModel,
             'gemini-3.8-flash-lite-tts',
@@ -2834,14 +3786,14 @@ Quy tắc bắt buộc:
           try {
             lastGeminiTtsCallTs = Date.now();
             const blob = modelToTry === 'gemini-2.5-flash-preview-tts'
-              ? await requestGemini25GenerateContent(apiKey, text, activeVoice, style, lang)
-              : await requestGemini38Interactions(apiKey, modelToTry, text, activeVoice, style);
+              ? await requestGemini25GenerateContent(apiKey, text, activeVoice, lockedStyle, lang)
+              : await requestGemini38Interactions(apiKey, modelToTry, text, activeVoice, lockedStyle, sessionSig, lockSingleSpeaker);
 
             const objectUrl = URL.createObjectURL(blob);
             geminiAudioCache.set(fullKey, objectUrl);
 
             if (modelToTry !== primaryModel) {
-              geminiCloneStatus.innerHTML = `Mô hình chính tạm bận Free Tier — đã tự động chuyển mượt sang <strong>${modelToTry}</strong>!`;
+              geminiCloneStatus.innerHTML = `Mô hình chính tạm bận Free Tier — đã tự động chuyển sang <strong>${modelToTry}</strong>!`;
             }
             return objectUrl;
           } catch (err) {
@@ -2851,23 +3803,20 @@ Quy tắc bắt buộc:
             const isHardZeroLimit = /limit:\s*0\b/i.test(msg);
             const isPaidOnlyError = /requires\s+paid|paid\s+quota\s+tier|billing\s+account/i.test(msg);
 
-            // Nếu là lỗi đòi Paid Tier ở chế độ Clone -> dừng ngay và hiện đúng banner Paid Tier
             if (isPaidOnlyError && geminiVoiceMode === 'clone') {
               geminiTierBanner.classList.remove('hidden');
               throw err;
             }
 
-            // Nếu chạm RPM tạm thời (không phải limit: 0) ở lần thử 1 -> tự đợi và thử lại 1 lần
             if (isQuotaOrRate && !isHardZeroLimit && attempt === 0) {
               const waitMs = parseRetryDelayMs(msg);
               const waitSec = Math.ceil(waitMs / 1000);
-              playbackStatus.textContent = `Free Tier tạm giới hạn RPM, tự thử lại sau ${waitSec}s...`;
-              geminiCloneStatus.textContent = `Đang chờ ${waitSec}s theo giới hạn tốc độ Free Tier của ${modelToTry}...`;
+              playbackStatus.textContent = `Giữ nguyên giọng (${activeVoice}), tự đọc tiếp sau ${waitSec}s...`;
+              geminiCloneStatus.textContent = `Đang chờ ${waitSec}s theo giới hạn tốc độ Free Tier để giữ đồng bộ 1 giọng duy nhất...`;
               await new Promise(r => setTimeout(r, waitMs));
               continue;
             }
 
-            // Nếu mô hình hiện tại hết quota / không hỗ trợ Free Tier -> tự chuyển sang mô hình dự phòng kế tiếp
             if (mIdx < candidateModels.length - 1 && (isQuotaOrRate || isPaidOnlyError || err.status === 404 || err.status === 403 || err.status === 400)) {
               const nextModel = candidateModels[mIdx + 1];
               playbackStatus.textContent = `Đang tự chuyển sang ${nextModel}...`;
@@ -2875,14 +3824,13 @@ Quy tắc bắt buộc:
               break;
             }
 
-            // Đã thử hết chuỗi dự phòng
             if (isQuotaOrRate || isPaidOnlyError) {
               if (geminiVoiceMode === 'clone') {
                 geminiTierBanner.classList.remove('hidden');
               } else if (geminiQuotaBanner) {
                 geminiQuotaBanner.classList.remove('hidden');
                 if (geminiQuotaDetail) {
-                  geminiQuotaDetail.textContent = `Chi tiết từ Google AI Studio: ${msg.slice(0, 220)}. Bạn có thể đợi 1 phút, chuyển mô hình dự phòng hoặc dùng Giọng Trình Duyệt (Hoài My / Nam Minh) không giới hạn lượt đọc.`;
+                  geminiQuotaDetail.textContent = `Chi tiết từ Google AI Studio: ${msg.slice(0, 220)}. Bạn có thể bấm đổi sang mô hình dự phòng bên dưới (sẽ đồng bộ lại 1 giọng cho cả bài) hoặc dùng Giọng Trình Duyệt.`;
                 }
               }
             }
@@ -2902,7 +3850,7 @@ Quy tắc bắt buộc:
       const lang = scriptLangMode === 'en' ? 'en' : 'vi';
       const sample = lang === 'en'
         ? 'Hello everyone. Welcome to this automated English training narration powered by Gemini 3.8 Studio.'
-        : 'Xin chào anh chị và các bạn. Welcome to PDF to Video Studio, giọng đọc song ngữ tự nhiên từ Gemini 3.8.';
+        : 'Xin chào anh chị và các bạn. Đây là giọng đọc hướng dẫn thuyết minh đồng nhất từ Gemini 3.8 Studio.';
       geminiCloneStatus.textContent = 'Đang tổng hợp giọng đọc thử từ Gemini 3.8 TTS...';
       playbackStatus.textContent = 'Đang tạo giọng thử...';
 
@@ -3012,13 +3960,13 @@ Quy tắc bắt buộc:
       if (toastIcon) {
         if (type === 'error') {
           toastIcon.setAttribute('data-lucide', 'alert-circle');
-          toastIcon.className = 'w-4 h-4 text-rose-400 shrink-0';
+          toastIcon.className = 'w-4 h-4 text-rose-400 shrink-0 mt-0.5';
         } else if (type === 'success') {
           toastIcon.setAttribute('data-lucide', 'check-circle-2');
-          toastIcon.className = 'w-4 h-4 text-emerald-400 shrink-0';
+          toastIcon.className = 'w-4 h-4 text-emerald-400 shrink-0 mt-0.5';
         } else {
           toastIcon.setAttribute('data-lucide', 'info');
-          toastIcon.className = 'w-4 h-4 text-sky-400 shrink-0';
+          toastIcon.className = 'w-4 h-4 text-sky-400 shrink-0 mt-0.5';
         }
       }
 
@@ -3081,15 +4029,20 @@ Quy tắc bắt buộc:
         return;
       }
 
-      const src = slides[currentIndex]?.source || 'auto';
+      const slide = slides[currentIndex];
+      const src = slide?.source || 'auto';
+      const qual = slide?.quality || 'high';
       if (src === 'ai') {
         scriptSourceBadge.textContent = 'Kịch bản Gemini AI';
         scriptSourceBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 font-semibold text-[11px]';
-      } else if (src === 'auto-image') {
-        scriptSourceBadge.textContent = 'Trang ảnh (Tự động)';
+      } else if (src === 'auto-image' || qual === 'needs_ai') {
+        scriptSourceBadge.textContent = 'Trang ảnh • Nên dùng AI đọc ảnh';
         scriptSourceBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold text-[11px]';
+      } else if (qual === 'medium') {
+        scriptSourceBadge.textContent = 'Cục bộ (0 Token) • Bố cục nhiều chữ';
+        scriptSourceBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-semibold text-[11px]';
       } else {
-        scriptSourceBadge.textContent = 'Tự động phân tích từ PDF';
+        scriptSourceBadge.textContent = 'Phân tích cục bộ (0 Token • Rất rõ)';
         scriptSourceBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold text-[11px]';
       }
     }
@@ -3250,7 +4203,10 @@ Quy tắc bắt buộc:
       }
 
       if (voiceEngine === 'gemini38') {
-        const textToRead = (slides[currentIndex].subtitle || slides[currentIndex].speech || '').trim();
+        const lockSingle = geminiLockSingleSpeakerToggle ? geminiLockSingleSpeakerToggle.checked : true;
+        const textToRead = effLang === 'en'
+          ? (slides[currentIndex].subtitle || slides[currentIndex].speech || '').trim()
+          : (lockSingle ? prepareGeminiVietnameseText(slides[currentIndex]) : (slides[currentIndex].subtitle || slides[currentIndex].speech || '').trim());
         playbackStatus.textContent = effLang === 'en'
           ? 'Đang tạo giọng English (Gemini 3.8)...'
           : 'Đang tạo giọng Gemini 3.8...';
@@ -3454,7 +4410,6 @@ Quy tắc bắt buộc:
       if (window.lucide) lucide.createIcons();
     }
 
-    // Ưu tiên chọn chuẩn MP4 (H.264/AAC) để mở được trên mọi thiết bị & ứng dụng
     function pickSupportedVideoMimeType(hasAudio, preferredFormat = 'mp4', strictOnly = false) {
       if (!window.MediaRecorder) return '';
 
@@ -3616,7 +4571,6 @@ Quy tắc bắt buộc:
           wrapCanvasText(ctx, slide.subtitle, 72, canvas.height - 88, canvas.width - 144, 33);
         }
 
-        // Giữ luồng frame H.264 hoạt động đều đặn ngay cả khi slide đứng yên
         ctx.fillStyle = frameTick % 2 === 0 ? 'rgba(0,0,0,0.01)' : 'rgba(255,255,255,0.01)';
         ctx.fillRect(0, 0, 1, 1);
       };
@@ -4021,8 +4975,10 @@ Quy tắc bắt buộc:
 
     // Khởi tạo khi trang tải xong
     window.onload = function () {
+      loadLocalKnowledge();
       loadGeminiConfig();
       loadBrowserVoices();
+      renderLocalBrainLists();
       syncRangeInputsWithTotal();
       buildSlideSelector();
       buildProgressChips();
