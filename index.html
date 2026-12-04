@@ -128,6 +128,11 @@
         </select>
       </div>
 
+      <!-- Trạng thái nguồn âm thanh & phụ đề hiện tại -->
+      <div id="exportAudioStatusNotice" class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 leading-relaxed">
+        Đang kiểm tra nguồn âm thanh...
+      </div>
+
       <!-- Chế độ 1: Quay trực tiếp khung Slide -->
       <div class="p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-200 space-y-2">
         <div class="flex items-center justify-between gap-2">
@@ -135,7 +140,7 @@
           <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-600 text-white">Khuyên dùng</span>
         </div>
         <p class="text-xs text-emerald-800 leading-relaxed">
-          Tự động dựng video HD 720p từ slide PDF + phụ đề theo đúng nhịp giọng đọc và tải về máy ngay lập tức. Nếu đang bật <strong>Gemini 3.8 TTS</strong>, giọng đọc sẽ được gộp thẳng vào file video!
+          Tự động dựng video HD 720p từ slide PDF (tự động ẩn/hiện phụ đề đúng theo nút <strong>Phụ đề: Bật/Tắt</strong>). Khi bật <strong>Gemini 3.8 TTS</strong>, giọng đọc sẽ được gộp thẳng vào file video kể cả khi tắt phụ đề!
         </p>
         <button type="button" onclick="startCanvasRecordingAndExport()" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm cursor-pointer">
           <i data-lucide="download" class="w-4 h-4"></i>
@@ -1012,6 +1017,8 @@
     let exportAudioCtx = null;
     let exportAudioDest = null;
     let exportMediaSource = null;
+    let exportKeepAliveOsc = null;
+    let exportKeepAliveGain = null;
 
     // =========================================================================
     // THAM CHIẾU DOM ĐẦY ĐỦ
@@ -1047,6 +1054,7 @@
     const exportRangeSummary = document.getElementById('exportRangeSummary');
     const exportFormatSelect = document.getElementById('exportFormatSelect');
     const mp4SupportBadge = document.getElementById('mp4SupportBadge');
+    const exportAudioStatusNotice = document.getElementById('exportAudioStatusNotice');
     const pageCounterBadge = document.getElementById('pageCounterBadge');
     const scriptSourceBadge = document.getElementById('scriptSourceBadge');
     const rangeStartInput = document.getElementById('rangeStartInput');
@@ -3976,7 +3984,7 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
       if (toastTimer) clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
         toastBox.classList.add('hidden');
-      }, 4200);
+      }, 4500);
     }
 
     function buildSlideSelector() {
@@ -4238,6 +4246,9 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
             updatePlayUI();
             playbackStatus.textContent = 'Lỗi Gemini 3.8 TTS';
             showToast(`Không thể đọc bằng Gemini 3.8: ${err.message}`, 'error');
+            if (isExportRecording) {
+              stopExportRecording();
+            }
           });
         return;
       }
@@ -4362,6 +4373,18 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
       }
     }
 
+    function updateExportAudioNotice() {
+      if (!exportAudioStatusNotice) return;
+      const subState = showSubtitleBar ? 'Đang BẬT phụ đề trên video' : 'Đang TẮT phụ đề (video sạch không chữ)';
+      if (voiceEngine === 'gemini38') {
+        exportAudioStatusNotice.className = 'p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 leading-relaxed';
+        exportAudioStatusNotice.innerHTML = `<strong>Âm thanh sẵn sàng (Gemini 3.8 TTS):</strong> Cách 1 sẽ gộp trực tiếp giọng đọc AI vào file video (<em>${subState}</em>).`;
+      } else {
+        exportAudioStatusNotice.className = 'p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 leading-relaxed';
+        exportAudioStatusNotice.innerHTML = `<strong>Lưu ý nguồn âm thanh (Giọng Trình Duyệt):</strong> Trình duyệt không cho phép Cách 1 thu tiếng trực tiếp từ Web Speech API. Để video xuất ra <strong>CÓ TIẾNG</strong> (<em>${subState}</em>), hãy bấm <strong>Cách 2: Ghi hình Tab &amp; Tải Video</strong> (bật <em>Chia sẻ âm thanh tab</em>) hoặc chuyển sang tab <strong>Gemini 3.8 TTS</strong>!`;
+      }
+    }
+
     function openExportModal() {
       if (slides.length === 0) {
         showToast('Vui lòng tải file PDF lên trước khi xuất video.', 'info');
@@ -4370,6 +4393,7 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
       }
       updateExportRangeSummary();
       checkBrowserMp4Support();
+      updateExportAudioNotice();
       exportModal.classList.remove('hidden');
       if (window.lucide) lucide.createIcons();
     }
@@ -4418,6 +4442,8 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
             'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
             'video/mp4;codecs=avc1.4D401E,mp4a.40.2',
             'video/mp4;codecs=avc1,mp4a.40.2',
+            'video/mp4;codecs=avc1.42E01E,opus',
+            'video/mp4;codecs=avc1,opus',
             'video/mp4;codecs=h264,aac',
             'video/mp4'
           ]
@@ -4456,6 +4482,21 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
         } catch (e) {}
       }
       return '';
+    }
+
+    function cleanupExportAudioNodes() {
+      if (exportKeepAliveOsc) {
+        try { exportKeepAliveOsc.stop(); exportKeepAliveOsc.disconnect(); } catch (e) {}
+        exportKeepAliveOsc = null;
+      }
+      if (exportKeepAliveGain) {
+        try { exportKeepAliveGain.disconnect(); } catch (e) {}
+        exportKeepAliveGain = null;
+      }
+      if (exportMediaSource && exportAudioDest) {
+        try { exportMediaSource.disconnect(exportAudioDest); } catch (e) {}
+      }
+      exportAudioDest = null;
     }
 
     async function beginAutoPlaybackForExport() {
@@ -4580,20 +4621,39 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
 
       const canvasStream = canvas.captureStream(30);
       let fileBasePrefix = `${baseName}_Trang_${startIdx + 1}_${endIdx + 1}`;
+      let audioAttached = false;
 
       if (voiceEngine === 'gemini38') {
         try {
           const audio = ensureGeminiAudioElement();
           if (!exportAudioCtx) {
             exportAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            exportAudioDest = exportAudioCtx.createMediaStreamDestination();
             exportMediaSource = exportAudioCtx.createMediaElementSource(audio);
-            exportMediaSource.connect(exportAudioDest);
             exportMediaSource.connect(exportAudioCtx.destination);
           }
-          if (exportAudioCtx.state === 'suspended') await exportAudioCtx.resume();
-          exportAudioDest.stream.getAudioTracks().forEach(track => canvasStream.addTrack(track));
-          fileBasePrefix += '_Gemini38';
+          if (exportAudioCtx.state === 'suspended') {
+            await exportAudioCtx.resume();
+          }
+
+          cleanupExportAudioNodes();
+          exportAudioDest = exportAudioCtx.createMediaStreamDestination();
+          exportMediaSource.connect(exportAudioDest);
+
+          // Giữ luồng âm thanh nền siêu nhỏ (không nghe thấy) để trình duyệt không cắt track tiếng trong lúc chờ tải giọng AI
+          exportKeepAliveOsc = exportAudioCtx.createOscillator();
+          exportKeepAliveGain = exportAudioCtx.createGain();
+          exportKeepAliveOsc.frequency.value = 440;
+          exportKeepAliveGain.gain.value = 0.00001;
+          exportKeepAliveOsc.connect(exportKeepAliveGain);
+          exportKeepAliveGain.connect(exportAudioDest);
+          exportKeepAliveOsc.start();
+
+          const audioTracks = exportAudioDest.stream.getAudioTracks();
+          if (audioTracks.length > 0) {
+            audioTracks.forEach(track => canvasStream.addTrack(track));
+            audioAttached = true;
+            fileBasePrefix += '_Gemini38';
+          }
         } catch (e) {
           console.warn('Không thể gộp audio stream:', e);
         }
@@ -4602,6 +4662,7 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
       exportStream = canvasStream;
       const started = startMediaRecorderWithStream(exportStream, fileBasePrefix);
       if (!started) {
+        cleanupExportAudioNodes();
         if (canvasRenderTimer) {
           clearInterval(canvasRenderTimer);
           canvasRenderTimer = null;
@@ -4610,12 +4671,11 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
       }
 
       const fmtLabel = exportFileName.endsWith('.mp4') ? 'MP4' : 'WebM';
-      showToast(
-        voiceEngine === 'gemini38'
-          ? `Đang xuất Video ${fmtLabel} Trang ${startIdx + 1}–${endIdx + 1} kèm giọng Gemini 3.8 TTS...`
-          : `Đang quay Video ${fmtLabel} Trang ${startIdx + 1}–${endIdx + 1} theo nhịp giọng đọc...`,
-        'info'
-      );
+      if (audioAttached) {
+        showToast(`Đang xuất Video ${fmtLabel} Trang ${startIdx + 1}–${endIdx + 1} kèm giọng Gemini 3.8 TTS...`, 'info');
+      } else {
+        showToast(`Đang quay hình ${fmtLabel} Trang ${startIdx + 1}–${endIdx + 1} (Lưu ý: Giọng Trình Duyệt chỉ phát loa ngoài; dùng Cách 2 hoặc Gemini 3.8 TTS nếu muốn thu tiếng vào file).`, 'info');
+      }
       await beginAutoPlaybackForExport();
     }
 
@@ -4659,8 +4719,13 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
       const mimeType = pickSupportedVideoMimeType(hasAudio, preferredFormat, false);
 
       try {
-        mediaRecorder = mimeType
-          ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3000000 })
+        const recorderOpts = mimeType
+          ? (hasAudio
+              ? { mimeType, videoBitsPerSecond: 3000000, audioBitsPerSecond: 128000 }
+              : { mimeType, videoBitsPerSecond: 3000000 })
+          : undefined;
+        mediaRecorder = recorderOpts
+          ? new MediaRecorder(stream, recorderOpts)
           : new MediaRecorder(stream);
       } catch (err) {
         try {
@@ -4687,12 +4752,14 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
       mediaRecorder.onerror = (e) => {
         console.error('Lỗi trong quá trình ghi MediaRecorder:', e);
         showToast('Quá trình ghi video gặp sự cố. Vui lòng thử lại.', 'error');
+        cleanupExportAudioNodes();
         setRecordingUI(false);
       };
 
       mediaRecorder.onstop = () => {
         const elapsedSec = Math.max(1, Math.round((Date.now() - recordingStartTime) / 1000));
 
+        cleanupExportAudioNodes();
         if (canvasRenderTimer) {
           clearInterval(canvasRenderTimer);
           canvasRenderTimer = null;
@@ -4718,6 +4785,7 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
         lastExportedBlobUrl = url;
 
         const sizeMb = (blob.size / (1024 * 1024)).toFixed(2);
+        const audioTag = hasAudio ? 'Có âm thanh' : 'Không âm thanh';
         playbackStatus.textContent = `Đã xuất xong ${ext.toUpperCase()} (${sizeMb} MB)`;
 
         triggerAnchorDownload(url, exportFileName);
@@ -4726,12 +4794,12 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
           exportedVideoPreview.src = url;
           directDownloadLink.href = url;
           directDownloadLink.download = exportFileName;
-          exportedFileMeta.textContent = `${exportFileName} • Chuẩn ${ext.toUpperCase()} • ${elapsedSec}s • ${sizeMb} MB`;
+          exportedFileMeta.textContent = `${exportFileName} • Chuẩn ${ext.toUpperCase()} • ${audioTag} • ${elapsedSec}s • ${sizeMb} MB`;
           exportDoneModal.classList.remove('hidden');
           if (window.lucide) lucide.createIcons();
         }
 
-        showToast(`Đã tạo xong video ${exportFileName} (${sizeMb} MB)!`, 'success');
+        showToast(`Đã tạo xong video ${exportFileName} (${audioTag} • ${sizeMb} MB)!`, 'success');
       };
 
       try {
@@ -4740,6 +4808,7 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
         return true;
       } catch (startErr) {
         console.error('Lỗi mediaRecorder.start:', startErr);
+        cleanupExportAudioNodes();
         setRecordingUI(false);
         showToast(`Không thể bắt đầu quay video: ${startErr.message}`, 'error');
         return false;
@@ -4756,9 +4825,11 @@ Với mỗi trang trong danh sách đầu vào, hãy trả về đúng phần t�
           mediaRecorder.stop();
         } catch (e) {
           console.error('Lỗi khi dừng ghi:', e);
+          cleanupExportAudioNodes();
           setRecordingUI(false);
         }
       } else {
+        cleanupExportAudioNodes();
         setRecordingUI(false);
       }
     }
